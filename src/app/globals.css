@@ -1,0 +1,173 @@
+@import "tailwindcss";
+
+/* ==================================================================
+   ClinicAI design tokens — source of truth: DESIGN.md §2–§3
+   Persian RTL edition. Values are plain hex (Tailwind 4 @theme
+   handles them directly); no dark mode in MVP (DESIGN.md §2.6).
+   ================================================================== */
+
+@theme {
+  /* -------- 2.1 Foundation (warm neutrals, "porcelain") -------- */
+  --color-app: #faf9f7; /* warm ivory app background */
+  --color-surface: #ffffff; /* cards, panels, modals */
+  --color-sunken: #f3f1ee; /* table headers, hover wells */
+  --color-ink: #1a2b32; /* primary text (deep petrol) */
+  --color-muted: #5c6b72; /* secondary text, labels — 5.6:1 on white */
+  --color-faint: #8a969c; /* placeholders, timestamps only */
+  --color-hairline: #e7e4df; /* 1px borders, dividers */
+
+  /* -------- 2.2 Brand -------- */
+  --color-primary: #0e5c63; /* surgical teal — 7:1 on white */
+  --color-primary-hover: #0a464b;
+  --color-primary-tint: #e4f1f0; /* selected rows, active nav pill */
+  --color-brass: #b08d57; /* decorative only: logo, ornaments, rules */
+
+  /* -------- 2.3 Semantic -------- */
+  --color-danger: #b3372e;
+  --color-danger-tint: #fbeae8;
+  --color-warning: #8a4b08;
+  --color-warning-tint: #fcf2e2;
+  --color-success: #1f7a4d;
+  --color-success-tint: #e7f4ec;
+
+  /* -------- 2.5 Odontogram clinical palette -------- */
+  --color-tooth-caries: #d96459; /* coral fill */
+  --color-tooth-filled: #4a7fa5; /* steel blue fill */
+  --color-tooth-crown: #b08d57; /* brass fill + inner ring */
+  --color-tooth-implant: #0e5c63; /* primary teal fill + screw glyph */
+  --color-tooth-planned: #d9a441; /* amber border only */
+  --color-tooth-missing: #b9b3ac; /* ghost number on dashed border */
+
+  /* -------- Typography -------- */
+  /* Vazirmatn: UI text (loaded in layout.tsx via next/font/local) */
+  --font-sans: var(--font-vazirmatn), ui-sans-serif, system-ui, sans-serif;
+  /* Markazi Text: display serif for brand moments (greeting, login) */
+  --font-display: var(--font-markazi), var(--font-vazirmatn), serif;
+
+  /* -------- Radii -------- */
+  --radius-card: 14px; /* cards, the only container */
+  --radius-field: 10px; /* inputs, selects, badges */
+  --radius-panel: 18px; /* modals, side panel */
+
+  /* -------- Elevation (float, don't shout) -------- */
+  --shadow-card: 0 1px 2px rgba(26, 43, 50, 0.04),
+    0 8px 24px rgba(26, 43, 50, 0.04);
+  --shadow-panel: 0 4px 12px rgba(26, 43, 50, 0.08),
+    0 16px 48px rgba(26, 43, 50, 0.1);
+
+  /* -------- Motion (DESIGN.md §4.4) -------- */
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-fade-up: fade-up 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-fade-in: fade-in 0.15s ease-out both;
+
+  @keyframes fade-up {
+    from {
+      opacity: 0;
+      transform: translateX(-4px); /* RTL: enters from the start side */
+    }
+    to {
+      opacity: 1;
+      transform: translateX(0);
+    }
+  }
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+}
+
+/* ==================================================================
+   Base styles (RTL, Persian)
+   ================================================================== */
+
+@layer base {
+  html {
+    height: 100%;
+    /* Direction comes from <html dir="rtl"> in layout.tsx. */
+  }
+
+  body {
+    background: var(--color-app);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.7; /* Persian script needs more breathing room than Latin */
+    min-height: 100%;
+    -webkit-font-smoothing: antialiased;
+    text-align: start;
+  }
+
+  /* Focus ring: 2px primary, 2px offset — on every interactive (§4.5) */
+  :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  ::placeholder {
+    color: var(--color-faint);
+  }
+
+  ::selection {
+    background: var(--color-primary-tint);
+  }
+}
+
+/* ==================================================================
+   Utilities
+   ================================================================== */
+
+@utility text-display {
+  /* Markazi brand moments: greeting, login, empty-state headlines */
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 2rem; /* 32px — Markazi runs small, so upsize vs Latin scale */
+  line-height: 1.45; /* generous for Persian ascenders/descenders */
+}
+
+@utility text-h1 {
+  font-size: 1.75rem; /* 28px */
+  line-height: 1.4;
+  font-weight: 700;
+}
+
+@utility text-h2 {
+  font-size: 1.3125rem; /* 21px */
+  line-height: 1.5;
+  font-weight: 700;
+}
+
+@utility text-h3 {
+  font-size: 1.0625rem; /* 17px */
+  line-height: 1.6;
+  font-weight: 600;
+}
+
+@utility text-body-lg {
+  font-size: 1.0625rem; /* 17px — appointment times, table primary cells */
+  line-height: 1.7;
+}
+
+@utility text-meta {
+  font-size: 0.84375rem; /* 13.5px — labels, meta, timestamps */
+  line-height: 1.6;
+}
+
+@utility nums {
+  /* Persian numerals: tabular alignment for times, codes, FDI numbers */
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+
+@utility latin {
+  /* Latin/technical fragments inside RTL text (emails, PAT-codes, URLs):
+     isolate + LTR so they don't scramble sentence order */
+  direction: ltr;
+  unicode-bidi: isolate;
+  display: inline-block;
+}

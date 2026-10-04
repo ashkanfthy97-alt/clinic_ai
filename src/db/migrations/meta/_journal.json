@@ -1,0 +1,27 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1790765819295,
+      "tag": "0000_acoustic_hannibal_king",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1791124001694,
+      "tag": "0001_workable_thunderbolt",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1791125748878,
+      "tag": "0002_mushy_blazing_skull",
+      "breakpoints": true
+    }
+  ]
+}
