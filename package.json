@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --require ./tools/node-userinfo-shim.cjs --import tsx --test tests/*.test.mjs",
+    "test": "node --conditions=react-server --require ./tools/node-userinfo-shim.cjs --import tsx --test tests/*.test.mjs",
     "db:create": "node --require ./tools/node-userinfo-shim.cjs --import tsx --input-type=module -e \"import('./src/db/create.mts')\"",
     "db:generate": "node --require ./tools/node-userinfo-shim.cjs ./node_modules/drizzle-kit/bin.cjs generate",
     "db:migrate": "node --require ./tools/node-userinfo-shim.cjs --import tsx --input-type=module -e \"import('./src/db/migrate.mts')\"",
@@ -19,7 +19,8 @@
     "next": "16.3.6",
     "pg": "^8.23.0",
     "react": "19.2.8",
-    "react-dom": "19.2.8"
+    "react-dom": "19.2.8",
+    "server-only": "^0.0.1"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",

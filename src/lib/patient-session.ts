@@ -10,7 +10,7 @@ import { PATIENT_SESSION_COOKIE } from "@/lib/session-cookie";
 import { t } from "@/lib/i18n";
 
 const MAX_AGE = 60 * 60 * 12;
-export type PatientSession = { patientId: number; fullName: string; phone: string; authMethod: "password" | "magic_link" };
+export type PatientSession = { patientId: number; patientAccountId: number; fullName: string; phone: string; authMethod: "password" | "magic_link" };
 type SessionPayload = { patientId: number; authMethod: PatientSession["authMethod"]; issuedAt: number };
 
 function secret() {
@@ -68,6 +68,7 @@ export const getPatientSession = cache(async (): Promise<PatientSession | null> 
   if (!payload) return null;
   const [row] = await db.select({
     patientId: patients.id,
+    patientAccountId: patientAccounts.id,
     firstName: patients.firstName,
     lastName: patients.lastName,
     phone: patients.phone,
@@ -76,7 +77,7 @@ export const getPatientSession = cache(async (): Promise<PatientSession | null> 
     .where(and(eq(patientAccounts.patientId, payload.patientId), eq(patients.status, "active"), isNull(patients.deletedAt)))
     .limit(1);
   if (!row) return null;
-  return { patientId: row.patientId, fullName: `${row.firstName} ${row.lastName}`, phone: row.phone, authMethod: payload.authMethod };
+  return { patientId: row.patientId, patientAccountId: row.patientAccountId, fullName: `${row.firstName} ${row.lastName}`, phone: row.phone, authMethod: payload.authMethod };
 });
 
 export async function requirePatientSession(): Promise<PatientSession> {

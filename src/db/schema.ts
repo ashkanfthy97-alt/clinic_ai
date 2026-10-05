@@ -349,6 +349,35 @@ export const auditLog = pgTable(
 );
 
 /* ------------------------------------------------------------------ */
+/* One-time assistant action confirmations                             */
+/* ------------------------------------------------------------------ */
+
+export const assistantActionConfirmations = pgTable(
+  "assistant_action_confirmations",
+  {
+    id: serial("id").primaryKey(),
+    tokenHash: varchar("token_hash", { length: 64 }).notNull(),
+    actorType: varchar("actor_type", { length: 16 }).notNull(),
+    actorId: integer("actor_id").notNull(),
+    patientAccountId: integer("patient_account_id").references(() => patientAccounts.id, { onDelete: "cascade" }),
+    role: varchar("role", { length: 20 }).notNull(),
+    tool: varchar("tool", { length: 80 }).notNull(),
+    payloadHash: varchar("payload_hash", { length: 64 }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    consumedAt: timestamp("consumed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("assistant_action_confirmations_token_hash_unique").on(table.tokenHash),
+    index("assistant_action_confirmations_actor_expiry_idx").on(table.actorType, table.actorId, table.expiresAt),
+    check(
+      "assistant_action_confirmations_actor_role_check",
+      sql`(${table.actorType} = 'staff' AND ${table.role} IN ('doctor', 'receptionist') AND ${table.patientAccountId} IS NULL) OR (${table.actorType} = 'patient' AND ${table.role} = 'patient' AND ${table.patientAccountId} IS NOT NULL)`,
+    ),
+  ],
+);
+
+/* ------------------------------------------------------------------ */
 /* Inferred types (import these in app code)                           */
 /* ------------------------------------------------------------------ */
 

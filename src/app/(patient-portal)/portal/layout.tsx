@@ -3,12 +3,14 @@ import { redirect } from "next/navigation";
 
 import { logoutPatient } from "@/app/actions/patient-auth";
 import { Button, ButtonLink } from "@/components/ui/button";
+import { AssistantLauncher } from "@/components/assistant/assistant-launcher";
 import { getPatientSession } from "@/lib/patient-session";
 import { t } from "@/lib/i18n";
 
 export default async function PatientPortalLayout({ children }: { children: React.ReactNode }) {
   const session = await getPatientSession();
   if (!session) redirect("/portal/login");
+  const assistantVoiceEnabled = Boolean(process.env.OPENAI_API_KEY && process.env.ASSISTANT_OPENAI_MODEL && process.env.ASSISTANT_AZURE_SPEECH_KEY && process.env.ASSISTANT_AZURE_SPEECH_REGION);
   return (
     <div className="min-h-dvh bg-canvas">
       <header className="border-b border-hairline bg-surface">
@@ -26,6 +28,7 @@ export default async function PatientPortalLayout({ children }: { children: Reac
         </div>
       </header>
       <main id="main" className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:py-9">{children}</main>
+      <AssistantLauncher voiceEnabled={assistantVoiceEnabled} />
     </div>
   );
 }

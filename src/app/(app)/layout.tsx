@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 
 import { IconRail, MobileTabBar, Sidebar } from "@/components/layout/shell-nav";
+import { AssistantLauncher } from "@/components/assistant/assistant-launcher";
 import { Topbar } from "@/components/layout/topbar";
 import { Toaster } from "@/components/ui/toast";
 import { getAppointmentOptions } from "@/lib/queries/dashboard";
@@ -26,6 +27,7 @@ export default async function AppLayout({
   }
 
   const user = { fullName: session.fullName, role: session.role };
+  const assistantVoiceEnabled = Boolean(process.env.OPENAI_API_KEY && process.env.ASSISTANT_OPENAI_MODEL && process.env.ASSISTANT_AZURE_SPEECH_KEY && process.env.ASSISTANT_AZURE_SPEECH_REGION);
   const appointmentOptions = session.role === "receptionist"
     ? await getAppointmentOptions()
     : undefined;
@@ -43,6 +45,7 @@ export default async function AppLayout({
         <MobileTabBar user={user} />
       </div>
       <Toaster />
+      <AssistantLauncher voiceEnabled={assistantVoiceEnabled} />
     </div>
   );
 }
