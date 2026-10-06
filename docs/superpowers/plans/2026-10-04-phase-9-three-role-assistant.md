@@ -4,7 +4,7 @@
 
 **Goal:** Deliver a Persian-first text and voice assistant for doctors, receptionists, and patients, with server-enforced role permissions, audited typed tools, and explicit confirmation before consequential writes.
 
-**Architecture:** Keep conversation and speech providers behind replaceable interfaces. The server authenticates every request, exposes only typed role-approved application tools, applies existing deterministic appointment and dental-chart rules, and records tool reads and writes without persisting conversation content. A provider comparison and owner selection gate must happen before any real model or speech integration.
+**Architecture:** Keep conversation and speech providers behind replaceable interfaces. The server authenticates every request, exposes only typed role-approved application tools, applies existing deterministic appointment and dental-chart rules, and records tool reads and writes without persisting conversation content. The owner approved OpenAI Responses and Azure Speech `fa-IR` for implementation, staging, and synthetic data. A separate production/privacy gate must pass before real patient or clinical data may reach either provider.
 
 **Tech Stack:** Next.js 16.3.6 App Router, React 19, TypeScript, Drizzle ORM, PostgreSQL, existing signed staff/patient sessions, existing Node test runner, Persian RTL UI.
 
@@ -20,7 +20,7 @@
 - Every assistant data read and mutation is audited with actor, role, tool/action, target, time, and outcome; audit records must not contain prompts, raw audio, full clinical values, or secrets.
 - Writes proposed by the model are untrusted. Consequential changes require a user-visible exact preview and a separate explicit confirmation bound to that actor, action, and payload.
 - Do not persist raw voice, transcripts, or conversation history by default. Keep SMS/n8n disabled and unchanged.
-- Select and integrate a provider only after documenting the comparison and receiving owner approval; the owner approved continuing Phase 9, and the selected provider decision is recorded in the evaluation document.
+- OpenAI Responses API is approved for implementation, local development, staging, and synthetic-data testing; Azure Speech with Persian `fa-IR` is approved for STT/TTS for the same scope. This approval does not authorize sending real patient or clinical data to either provider. A separate production/privacy gate is required before real-patient use.
 - Before editing Next.js application code, read the relevant Next 16.3.6 guides in `node_modules/next/dist/docs/` from the repository copy.
 
 ## Review Focus
@@ -33,13 +33,13 @@
 
 ---
 
-### Task 1: Document provider evaluation and present the selection gate
+### Task 1: Document provider evaluation and record the owner-approved selection
 
 **Files:**
 - Create: `docs/research/phase-9-provider-evaluation.md`
 
 **Interfaces:**
-- Produces: a dated comparison for conversation model, speech-to-text, text-to-speech/realtime options, using Persian quality, end-to-end latency, browser/mobile compatibility, privacy/security and PHI handling, and current cost/limits; the owner chooses later at the production-adapter gate.
+- Produces: a dated comparison for conversation model, speech-to-text, text-to-speech/realtime options, using Persian quality, end-to-end latency, browser/mobile compatibility, privacy/security and PHI handling, and current cost/limits. The owner-approved implementation choice is OpenAI Responses API plus Azure Speech `fa-IR`, limited to synthetic data until the production/privacy gate passes.
 - No provider integration or application code is produced by this task.
 
 - [x] **Step 1: Define a short Persian evaluation set**
@@ -54,9 +54,9 @@ Use current official technical/security/pricing sources. Mark unknowns explicitl
 
 Document separate choices for model and speech if needed, the evaluation evidence, risks, cost assumptions, and a provider-neutral fallback. Do not install SDKs or send PHI.
 
-- [x] **Step 4: Present the comparison and record the pending owner choice**
+- [x] **Step 4: Record the owner decision and its data-use boundary**
 
-Continue provider-neutral Tasks 2–7 with fake providers only. Before Task 8 adds production adapters, present the comparison and wait for the owner to select or request another comparison; live AI requests fail closed until then.
+The owner approved OpenAI Responses API for assistant text/reasoning/tool orchestration and Azure Speech `fa-IR` for STT/TTS for implementation, local development, staging, and synthetic-data tests. This is not approval to process real patient data. Before any real patient or clinical data reaches an external provider, verify region and eligibility, contractual health-data terms, processing location, retention/logging, account configuration, budget controls, and applicable privacy requirements.
 
 ---
 
@@ -303,9 +303,9 @@ Expected: PASS with no untranslated user-facing copy or role-derived authorizati
 - Conversation adapter implements `ConversationProvider.streamTurn` from Task 6; speech adapter supports explicit user-started capture, transcription or realtime input, synthesized/realtime response playback, interruption/stop, and typed timeout/error outcomes.
 - Provider-specific code implements the selected documented contracts; no provider credentials or secrets are exposed to the browser.
 
-- [x] **Step 1: Record the owner-approved provider choice and supported browser/mobile path**
+- [x] **Step 1: Record the owner-approved provider choice and synthetic-data scope**
 
-OpenAI Responses API and Azure Speech `fa-IR` are selected for local synthetic-data implementation; actual VPS region, account, privacy and quality checks remain deployment gates.
+OpenAI Responses API and Azure Speech `fa-IR` are approved for implementation, local development, staging, and synthetic-data testing. Real-patient provider use remains prohibited until the separate production/privacy gate passes. Actual region, account, privacy and quality checks remain open.
 
 - [x] **Step 2: Write fake-adapter and pure voice-state tests**
 
@@ -340,7 +340,7 @@ Verify both staff roles can read and, after confirmation, edit patient profile, 
 
 Run: `npx tsc --noEmit --incremental false`, `npm run lint`, `npm test`, and `npm run build`.
 
-Result: `npm test` 69/69, TypeScript, ESLint and `git diff --check` pass. Webpack build compiles and typechecks, then cannot collect page data because this isolated worktree has no `DATABASE_URL`; Turbopack cannot fetch Google Fonts in the restricted environment. No database seed/reset scripts were run.
+Final verification on the current Phase 9 implementation: `npm test` 143/143, zero failures and zero skips; TypeScript, ESLint, production build, `git diff --check`, isolated PostgreSQL/HTTP/RSC integration, and Drizzle schema consistency passed. The verification used synthetic data and a disposable local test database. No database seed/reset scripts were run.
 
 - [x] **Step 3: Review audit and provider boundaries**
 
@@ -354,7 +354,6 @@ Record implemented scope, verification, provider decision, and remaining caveats
 
 ## Execution gates
 
-- The owner must review this plan and choose the execution method before implementation begins.
-- Task 1 comparison and owner provider selection precede production provider adapters. No real model/speech provider is selected by this plan.
+- The owner has approved OpenAI Responses API and Azure Speech `fa-IR` for implementation, staging and synthetic-data testing only. Real-patient use requires a separate production/privacy approval after region, eligibility, contract, retention, processing, account and budget checks.
 - SMS/n8n remains disabled and out of scope.
 - Do not mark Phase 9 complete until all three roles pass authorization and privacy acceptance, text and voice work on desktop/mobile, and the owner accepts browser review.
