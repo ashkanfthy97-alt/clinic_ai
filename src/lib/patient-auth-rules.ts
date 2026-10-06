@@ -1,5 +1,7 @@
 import { verifyPassword } from "@/lib/password";
 
+const DUMMY_PASSWORD_HASH = `scrypt:${"00".repeat(16)}:${"00".repeat(64)}`;
+
 const persianDigits = "۰۱۲۳۴۵۶۷۸۹";
 const arabicDigits = "٠١٢٣٤٥٦٧٨٩";
 
@@ -45,12 +47,15 @@ export function resolvePatientCredentials<T extends PatientCredentialRecord>(
 ): T | null {
   const normalized = normalizePatientIdentifier(identifier);
   if (!normalized || !password || password.length > 256) return null;
+  let performedPasswordCheck = false;
   const candidates = accounts.filter((account) => {
-    if (!account.active || !account.passwordHash) return false;
     const identity = normalized.startsWith("email:")
       ? account.email?.trim().toLowerCase() === normalized.slice(6)
       : normalizePhone(account.phone) === normalized.slice(6);
-    return Boolean(identity) && verifyPassword(password, account.passwordHash);
+    if (!identity || !account.active || !account.passwordHash) return false;
+    performedPasswordCheck = true;
+    return verifyPassword(password, account.passwordHash);
   });
+  if (!performedPasswordCheck) verifyPassword(password, DUMMY_PASSWORD_HASH);
   return candidates.length === 1 ? candidates[0] : null;
 }

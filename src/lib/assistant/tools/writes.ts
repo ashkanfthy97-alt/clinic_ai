@@ -2,7 +2,8 @@ import { and, eq, gte, inArray, isNull } from "drizzle-orm";
 
 import { auditLog, appointments, doctorTimeOff, doctorWeeklyAbsences, doctorWorkingDays, medicalHistories, patientAccounts, patients, toothRecords, treatmentRecords, users } from "@/db/schema";
 import { createAssistantConfirmationRepository, createAssistantConfirmationService } from "@/lib/assistant/confirmations";
-import { canApplyAppointmentAction, isValidAppointmentWindow } from "@/lib/appointment-rules";
+import { isValidAppointmentWindow } from "@/lib/appointment-rules";
+import { isAppointmentMutationAllowed } from "@/lib/appointment-mutation-policy";
 import { clinicDayRange, toClinicDateTimeLocal } from "@/lib/clinic-time";
 import { canEditDentalChart } from "@/lib/dental-chart-access";
 import { toChartNumber } from "@/lib/dental-numbering";
@@ -13,13 +14,15 @@ import type { AssistantToolContext, AssistantToolResult } from "@/lib/assistant/
 type AssistantWritePreview = { before: unknown; after: unknown; summary: string };
 type AssistantWriteProposal = { ok: true; confirmationId: string; expiresAt: Date; preview: AssistantWritePreview };
 type AssistantWriteInput = Record<string, unknown>;
+type WriteExecutor = typeof import("@/db").db;
+type PreparedWrite = { payload: unknown; mutate: () => Promise<unknown> };
 type AssistantWriteTool = AssistantWriteToolName;
 type AssistantWriteAuditEvent = { actor: AssistantActor; tool: AssistantWriteTool | string; outcome: "proposed" | "confirmed" | "rejected" | "failed"; targetId?: number };
 
 type AssistantWriteDependencies = {
-  preview: (actor: AssistantActor, tool: AssistantWriteTool, input: AssistantWriteInput) => Promise<AssistantWritePreview | null>;
+  preview: (actor: AssistantActor, tool: AssistantWriteTool, input: AssistantWriteInput, transaction?: WriteExecutor) => Promise<AssistantWritePreview | null>;
   createConfirmation: (actor: AssistantActor, role: AssistantRole, tool: AssistantWriteTool, payload: unknown) => Promise<{ confirmationId: string; expiresAt: Date }>;
-  executeConfirmed: (request: { actor: AssistantActor; confirmationId: string; role: AssistantRole; tool: AssistantWriteTool; payload: unknown }, mutate: (transaction?: unknown) => Promise<unknown>) => Promise<unknown | null>;
+  executeConfirmed: (request: { actor: AssistantActor; confirmationId: string; role: AssistantRole; tool: AssistantWriteTool; input: AssistantWriteInput }, prepare: (transaction?: WriteExecutor) => Promise<PreparedWrite | null>) => Promise<unknown | null>;
   mutate: (actor: AssistantActor, tool: AssistantWriteTool, input: AssistantWriteInput, transaction?: unknown) => Promise<unknown>;
   audit: (event: AssistantWriteAuditEvent) => Promise<void>;
 };
@@ -41,8 +44,8 @@ function id(value: unknown): value is number { return Number.isSafeInteger(value
 function text(value: unknown, max: number, allowEmpty = true): value is string {
   return typeof value === "string" && value.trim().length <= max && (allowEmpty || value.trim().length > 0);
 }
-function futureDate(value: unknown): value is string {
-  return typeof value === "string" && Number.isFinite(Date.parse(value)) && new Date(value) > new Date();
+function futureDate(value: unknown, now: Date): value is string {
+  return typeof value === "string" && Number.isFinite(Date.parse(value)) && new Date(value) > now;
 }
 function validWorkingDays(value: unknown): boolean {
   if (!Array.isArray(value) || value.length > 7) return false;
@@ -88,7 +91,7 @@ function scheduleFitsBookings(bookings: Array<{ startAt: Date; endAt: Date }>, w
   });
 }
 
-function validateWrite(tool: AssistantWriteTool, raw: unknown, actor: AssistantActor): AssistantWriteInput | null {
+function validateWrite(tool: AssistantWriteTool, raw: unknown, actor: AssistantActor, now: Date): AssistantWriteInput | null {
   if (!record(raw)) return null;
   switch (tool) {
     case "staff.updatePatientProfile": {
@@ -112,22 +115,22 @@ function validateWrite(tool: AssistantWriteTool, raw: unknown, actor: AssistantA
     case "staff.updatePatientNote":
       return hasOnly(raw, ["patientId", "notes"]) && id(raw.patientId) && text(raw.notes, 5000) ? { ...raw } : null;
     case "staff.updateDentalChart":
-      return hasOnly(raw, ["patientId", "fdiNumber", "status", "note"]) && id(raw.patientId) && fdiNumbers.has(Number(raw.fdiNumber)) && (toothStatusValues as readonly string[]).includes(String(raw.status)) && text(raw.note, 2000) ? { ...raw } : null;
+      return hasOnly(raw, ["patientId", "fdiNumber", "status", "note"]) && id(raw.patientId) && fdiNumbers.has(Number(raw.fdiNumber)) && (toothStatusValues as readonly string[]).includes(String(raw.status)) && (raw.note === undefined || text(raw.note, 2000)) ? { ...raw, note: raw.note ?? "" } : null;
     case "staff.createTreatment":
     case "staff.completeTreatment":
       return hasOnly(raw, ["patientId", "dentistId", "procedure", "toothRef", "notes"]) && id(raw.patientId) && id(raw.dentistId) && text(raw.procedure, 255, false) && (raw.toothRef === undefined || raw.toothRef === null || fdiNumbers.has(Number(raw.toothRef))) && (raw.notes === undefined || text(raw.notes, 5000)) ? { ...raw, procedure: String(raw.procedure).trim() } : null;
     case "staff.updateTreatment":
       return hasOnly(raw, ["treatmentId", "procedure", "toothRef", "notes"]) && id(raw.treatmentId) && ["procedure", "toothRef", "notes"].some((key) => raw[key] !== undefined) && (raw.procedure === undefined || text(raw.procedure, 255, false)) && (raw.toothRef === undefined || raw.toothRef === null || fdiNumbers.has(Number(raw.toothRef))) && (raw.notes === undefined || text(raw.notes, 5000)) ? { ...raw } : null;
     case "staff.createAppointment":
-      return hasOnly(raw, ["patientId", "dentistId", "startAt", "reason"]) && id(raw.patientId) && id(raw.dentistId) && futureDate(raw.startAt) && text(raw.reason, 255) ? { ...raw, startAt: new Date(String(raw.startAt)).toISOString() } : null;
+      return hasOnly(raw, ["patientId", "dentistId", "startAt", "reason"]) && id(raw.patientId) && id(raw.dentistId) && futureDate(raw.startAt, now) && (raw.reason === undefined || text(raw.reason, 255)) ? { ...raw, reason: raw.reason ?? "", startAt: new Date(String(raw.startAt)).toISOString() } : null;
     case "staff.updateAppointment":
-      return hasOnly(raw, ["appointmentId", "startAt", "reason"]) && id(raw.appointmentId) && ["startAt", "reason"].some((key) => raw[key] !== undefined) && (raw.startAt === undefined || futureDate(raw.startAt)) && (raw.reason === undefined || text(raw.reason, 255)) ? { ...raw, ...(raw.startAt ? { startAt: new Date(String(raw.startAt)).toISOString() } : {}) } : null;
+      return hasOnly(raw, ["appointmentId", "startAt", "reason"]) && id(raw.appointmentId) && ["startAt", "reason"].some((key) => raw[key] !== undefined) && (raw.startAt === undefined || futureDate(raw.startAt, now)) && (raw.reason === undefined || text(raw.reason, 255)) ? { ...raw, ...(raw.startAt ? { startAt: new Date(String(raw.startAt)).toISOString() } : {}) } : null;
     case "staff.cancelAppointment":
       return hasOnly(raw, ["appointmentId", "reason"]) && id(raw.appointmentId) && (raw.reason === undefined || text(raw.reason, 500)) ? { ...raw } : null;
     case "staff.updateDoctorAvailability":
       return hasOnly(raw, ["doctorId", "workingDays", "weeklyAbsences", "timeOff"]) && id(raw.doctorId) && validWorkingDays(raw.workingDays) && validSchedule(raw.workingDays, raw.weeklyAbsences) && (raw.timeOff === undefined || validTimeOff(raw.timeOff)) ? { ...raw } : null;
     case "patient.bookAppointment":
-      if (actor.kind !== "patient" || !hasOnly(raw, ["dentistId", "startAt"]) || !id(raw.dentistId) || !futureDate(raw.startAt)) return null;
+      if (actor.kind !== "patient" || !hasOnly(raw, ["dentistId", "startAt"]) || !id(raw.dentistId) || !futureDate(raw.startAt, now)) return null;
       return { dentistId: raw.dentistId, startAt: new Date(String(raw.startAt)).toISOString(), patientId: actor.patientId };
   }
 }
@@ -167,16 +170,16 @@ async function activeDoctor(executor: typeof import("@/db").db, doctorId: number
   return (await executor.select({ id: users.id }).from(users).where(and(eq(users.id, doctorId), eq(users.role, "doctor"), eq(users.isActive, true))).limit(1)).length > 0;
 }
 
-async function availableSlot(doctorId: number, startAt: Date) {
+async function availableSlot(doctorId: number, startAt: Date, executor?: Pick<WriteExecutor, "select">) {
   const [{ getAvailableSlotsForDoctor }, { findExactAvailableSlot }] = await Promise.all([
     import("@/lib/queries/availability"), import("@/lib/availability"),
   ]);
   const { start, end } = clinicDayRange(startAt);
-  return findExactAvailableSlot(await getAvailableSlotsForDoctor(doctorId, start, end), startAt);
+  return findExactAvailableSlot(await getAvailableSlotsForDoctor(doctorId, start, end, executor), startAt);
 }
 
-async function loadPreview(actor: AssistantActor, tool: AssistantWriteTool, input: AssistantWriteInput): Promise<AssistantWritePreview | null> {
-  const { db } = await import("@/db");
+async function loadPreview(actor: AssistantActor, tool: AssistantWriteTool, input: AssistantWriteInput, transaction?: WriteExecutor): Promise<AssistantWritePreview | null> {
+  const db = transaction ?? (await import("@/db")).db;
   const patientId = Number(input.patientId);
   let before: unknown = null;
   let after: unknown = { ...input };
@@ -217,7 +220,7 @@ async function loadPreview(actor: AssistantActor, tool: AssistantWriteTool, inpu
       const ownPatientId = actor.kind === "patient" ? actor.patientId : patientId;
       const doctorId = Number(input.dentistId);
       if (!(await activePatient(db, ownPatientId)) || !(await activeDoctor(db, doctorId))) return null;
-      const slot = await availableSlot(doctorId, new Date(String(input.startAt)));
+      const slot = await availableSlot(doctorId, new Date(String(input.startAt)), db);
       if (!slot || !isValidAppointmentWindow(slot.startAt, slot.endAt, new Date())) return null;
       const [dentist] = await db.select({ fullName: users.fullName }).from(users).where(eq(users.id, doctorId)).limit(1);
       after = { patientId: ownPatientId, dentistId: doctorId, dentistName: dentist.fullName, startAt: slot.startAt, endAt: slot.endAt, reason: input.reason ?? null }; break;
@@ -226,12 +229,14 @@ async function loadPreview(actor: AssistantActor, tool: AssistantWriteTool, inpu
     case "staff.cancelAppointment": {
       const [row] = await db.select({ id: appointments.id, patientId: appointments.patientId, dentistId: appointments.dentistId, startAt: appointments.startAt, endAt: appointments.endAt, status: appointments.status, reason: appointments.reason, cancellationReason: appointments.cancellationReason }).from(appointments).where(and(eq(appointments.id, Number(input.appointmentId)), isNull(appointments.deletedAt))).limit(1);
       if (!row || !(await activePatient(db, row.patientId))) return null;
-      if (tool === "staff.cancelAppointment" && !canApplyAppointmentAction(row.status, "cancel")) return null;
+      if (!await isAppointmentMutationAllowed(db, row, tool === "staff.cancelAppointment" ? "cancel" : "reschedule")) return null;
+      let nextWindow = {};
       if (tool === "staff.updateAppointment" && input.startAt !== undefined && new Date(String(input.startAt)).getTime() !== row.startAt.getTime()) {
-        const slot = await availableSlot(row.dentistId, new Date(String(input.startAt)));
+        const slot = await availableSlot(row.dentistId, new Date(String(input.startAt)), db);
         if (!slot || !isValidAppointmentWindow(slot.startAt, slot.endAt, new Date())) return null;
+        nextWindow = { startAt: slot.startAt, endAt: slot.endAt };
       }
-      before = row; after = tool === "staff.cancelAppointment" ? { ...row, status: "cancelled", cancellationReason: input.reason ?? "لغو توسط دستیار" } : { ...row, ...input }; break;
+      before = row; after = tool === "staff.cancelAppointment" ? { ...row, status: "cancelled", cancellationReason: input.reason ?? "لغو توسط دستیار" } : { ...row, ...input, ...nextWindow }; break;
     }
     case "staff.updateDoctorAvailability": {
       const doctorId = Number(input.doctorId);
@@ -313,7 +318,7 @@ async function applyMutation(transaction: unknown, actor: AssistantActor, tool: 
         if (!account) return null;
       }
       await tx.select({ id: users.id }).from(users).where(eq(users.id, dentistId)).for("update").limit(1);
-      const slot = await availableSlot(dentistId, new Date(String(input.startAt)));
+      const slot = await availableSlot(dentistId, new Date(String(input.startAt)), tx);
       if (!slot || !isValidAppointmentWindow(slot.startAt, slot.endAt, new Date())) return null;
       const [row] = await tx.insert(appointments).values({ patientId: ownPatientId, dentistId, startAt: slot.startAt, endAt: slot.endAt, reason: typeof input.reason === "string" && input.reason.trim() ? input.reason.trim() : null }).returning({ id: appointments.id });
       entity = "appointments"; entityId = String(row.id); action = actor.kind === "patient" ? "patient.appointment.book" : "assistant.staff.createAppointment"; break;
@@ -322,13 +327,14 @@ async function applyMutation(transaction: unknown, actor: AssistantActor, tool: 
       const appointmentId = Number(input.appointmentId);
       const [current] = await tx.select({ id: appointments.id, patientId: appointments.patientId, dentistId: appointments.dentistId, startAt: appointments.startAt, status: appointments.status }).from(appointments).where(and(eq(appointments.id, appointmentId), isNull(appointments.deletedAt))).for("update").limit(1);
       if (!current || !(await activePatient(tx, current.patientId))) return null;
+      if (!await isAppointmentMutationAllowed(tx, current, "reschedule")) return null;
       const values: Record<string, unknown> = {};
       if (input.reason !== undefined) values.reason = String(input.reason).trim() || null;
       if (input.startAt !== undefined) {
         const requested = new Date(String(input.startAt));
         if (requested.getTime() !== current.startAt.getTime()) {
           await tx.select({ id: users.id }).from(users).where(eq(users.id, current.dentistId)).for("update").limit(1);
-          const slot = await availableSlot(current.dentistId, requested);
+          const slot = await availableSlot(current.dentistId, requested, tx);
           if (!slot || !isValidAppointmentWindow(slot.startAt, slot.endAt, new Date())) return null;
           values.startAt = slot.startAt; values.endAt = slot.endAt;
         }
@@ -339,8 +345,8 @@ async function applyMutation(transaction: unknown, actor: AssistantActor, tool: 
     }
     case "staff.cancelAppointment": {
       const appointmentId = Number(input.appointmentId);
-      const [current] = await tx.select({ id: appointments.id, patientId: appointments.patientId, status: appointments.status }).from(appointments).where(and(eq(appointments.id, appointmentId), isNull(appointments.deletedAt))).for("update").limit(1);
-      if (!current || !(await activePatient(tx, current.patientId)) || !canApplyAppointmentAction(current.status, "cancel")) return null;
+      const [current] = await tx.select({ id: appointments.id, patientId: appointments.patientId, startAt: appointments.startAt, status: appointments.status }).from(appointments).where(and(eq(appointments.id, appointmentId), isNull(appointments.deletedAt))).for("update").limit(1);
+      if (!current || !(await activePatient(tx, current.patientId)) || !await isAppointmentMutationAllowed(tx, current, "cancel")) return null;
       const [row] = await tx.update(appointments).set({ status: "cancelled", cancelledAt: new Date(), cancellationReason: typeof input.reason === "string" && input.reason.trim() ? input.reason.trim() : "لغو توسط دستیار" }).where(eq(appointments.id, appointmentId)).returning({ id: appointments.id });
       if (!row) return null;
       entity = "appointments"; entityId = String(row.id); break;
@@ -381,6 +387,28 @@ async function auditWriteEvent(event: AssistantWriteAuditEvent): Promise<void> {
   });
 }
 
+/** Lock order matches staff booking: doctor, appointment, patient, clinical child.
+ * Serializable isolation also rejects concurrent changes/phantoms from older UI writers.
+ */
+async function lockWriteTargets(tx: WriteExecutor, actor: AssistantActor, tool: AssistantWriteTool, input: AssistantWriteInput) {
+  let doctorId = Number(input.doctorId ?? input.dentistId);
+  let patientId = actor.kind === "patient" ? actor.patientId : Number(input.patientId);
+  if (id(input.appointmentId)) {
+    const [row] = await tx.select({ dentistId: appointments.dentistId, patientId: appointments.patientId }).from(appointments).where(eq(appointments.id, Number(input.appointmentId))).limit(1);
+    if (row) { doctorId = row.dentistId; patientId = row.patientId; }
+  }
+  if (id(input.treatmentId)) {
+    const [row] = await tx.select({ patientId: treatmentRecords.patientId }).from(treatmentRecords).where(eq(treatmentRecords.id, Number(input.treatmentId))).limit(1);
+    if (row) patientId = row.patientId;
+  }
+  if (id(doctorId)) await tx.select({ id: users.id }).from(users).where(eq(users.id, doctorId)).for("update").limit(1);
+  if (id(input.appointmentId)) await tx.select({ id: appointments.id }).from(appointments).where(eq(appointments.id, Number(input.appointmentId))).for("update").limit(1);
+  if (id(patientId)) await tx.select({ id: patients.id }).from(patients).where(eq(patients.id, patientId)).for("update").limit(1);
+  if (tool === "staff.updateMedicalHistory") await tx.select({ id: medicalHistories.id }).from(medicalHistories).where(eq(medicalHistories.patientId, patientId)).for("update");
+  if (tool === "staff.updateDentalChart") await tx.select({ id: toothRecords.id }).from(toothRecords).where(and(eq(toothRecords.patientId, patientId), eq(toothRecords.fdiNumber, Number(input.fdiNumber)))).for("update");
+  if (id(input.treatmentId)) await tx.select({ id: treatmentRecords.id }).from(treatmentRecords).where(eq(treatmentRecords.id, Number(input.treatmentId))).for("update").limit(1);
+}
+
 function defaultWriteTools() {
   return createAssistantWriteTools({
     preview: loadPreview,
@@ -388,15 +416,20 @@ function defaultWriteTools() {
       const { createAssistantConfirmation } = await import("@/lib/assistant/confirmations");
       return createAssistantConfirmation(actor, role, tool, payload);
     },
-    executeConfirmed: async ({ actor, confirmationId, tool, payload }, mutate) => {
+    executeConfirmed: async ({ actor, confirmationId, tool, input }, prepare) => {
       const { db } = await import("@/db");
       return db.transaction(async (transaction) => {
+        await lockWriteTargets(transaction as unknown as WriteExecutor, actor, tool, input);
+        const prepared = await prepare(transaction as unknown as WriteExecutor);
+        if (!prepared) return null;
         const repository = createAssistantConfirmationRepository(transaction as unknown as typeof import("@/db").db);
         const service = createAssistantConfirmationService(repository);
-        const consumed = await service.consume(actor, confirmationId, tool, payload);
+        const consumed = await service.consume(actor, confirmationId, tool, prepared.payload);
         if (!consumed) return null;
-        return mutate(transaction);
-      });
+        const result = await prepared.mutate();
+        if (result === null) throw new Error("Confirmed mutation did not apply");
+        return result;
+      }, { isolationLevel: "serializable" });
     },
     mutate: (actor, tool, input, transaction) => applyMutation(transaction, actor, tool, input),
     audit: auditWriteEvent,
@@ -423,7 +456,7 @@ export async function cancelAssistantWrite(context: AssistantToolContext, confir
   }
 }
 
-export function createAssistantWriteTools(dependencies: AssistantWriteDependencies) {
+export function createAssistantWriteTools(dependencies: AssistantWriteDependencies, options: { now?: () => Date } = {}) {
   return {
     async propose(context: AssistantToolContext, tool: AssistantToolName, rawInput: unknown): Promise<AssistantWriteProposal | AssistantToolResult<never>> {
       if (!validActor(context?.actor)) return { ok: false, code: "unauthorized" };
@@ -433,7 +466,7 @@ export function createAssistantWriteTools(dependencies: AssistantWriteDependenci
         try { await dependencies.audit({ actor, tool, outcome: "rejected" }); } catch { return { ok: false, code: "unavailable" }; }
         return { ok: false, code: "forbidden" };
       }
-      const input = validateWrite(tool as AssistantWriteTool, rawInput, actor);
+      const input = validateWrite(tool as AssistantWriteTool, rawInput, actor, options.now?.() ?? new Date());
       if (!input) {
         try { await dependencies.audit({ actor, tool, outcome: "rejected" }); } catch { return { ok: false, code: "unavailable" }; }
         return { ok: false, code: "invalid_input" };
@@ -458,13 +491,14 @@ export function createAssistantWriteTools(dependencies: AssistantWriteDependenci
       const actor = context.actor;
       const role: AssistantRole = actor.kind === "patient" ? "patient" : actor.role;
       if (!isAssistantToolAllowed(role, tool) || (!staffWriteTools.has(tool as AssistantWriteTool) && !patientWriteTools.has(tool as AssistantWriteTool))) return { ok: false, code: "forbidden" };
-      const input = validateWrite(tool as AssistantWriteTool, rawInput, actor);
+      const input = validateWrite(tool as AssistantWriteTool, rawInput, actor, options.now?.() ?? new Date());
       if (!input) return { ok: false, code: "invalid_input" };
       try {
-        const preview = await dependencies.preview(actor, tool as AssistantWriteTool, input);
-        if (!preview) return { ok: false, code: "not_found" };
-        const payload = { input, preview };
-        const result = await dependencies.executeConfirmed({ actor, confirmationId, role, tool: tool as AssistantWriteTool, payload }, (transaction) => dependencies.mutate(actor, tool as AssistantWriteTool, input, transaction));
+        const result = await dependencies.executeConfirmed({ actor, confirmationId, role, tool: tool as AssistantWriteTool, input }, async (transaction) => {
+          const preview = await dependencies.preview(actor, tool as AssistantWriteTool, input, transaction);
+          if (!preview) return null;
+          return { payload: { input, preview }, mutate: () => dependencies.mutate(actor, tool as AssistantWriteTool, input, transaction) };
+        });
         if (result === null) {
           await dependencies.audit({ actor, tool, outcome: "rejected", ...(targetId(input) ? { targetId: targetId(input) } : {}) });
           return { ok: false, code: "forbidden" };

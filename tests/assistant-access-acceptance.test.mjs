@@ -19,11 +19,14 @@ function writeHarness() {
       approvals.set(confirmationId, { actor: structuredClone(actor), role, tool, payload, consumed: false });
       return { confirmationId, expiresAt: new Date(Date.now() + 300_000) };
     },
-    executeConfirmed: async ({ actor, confirmationId, role, tool, payload }, mutate) => {
+    executeConfirmed: async ({ actor, confirmationId, role, tool }, prepare) => {
+      const prepared = await prepare();
+      if (!prepared) return null;
+      const payload = prepared.payload;
       const approval = approvals.get(confirmationId);
       if (!approval || approval.consumed || JSON.stringify(approval.actor) !== JSON.stringify(actor) || approval.role !== role || approval.tool !== tool || JSON.stringify(approval.payload) !== JSON.stringify(payload)) return null;
       approval.consumed = true;
-      return mutate();
+      return prepared.mutate();
     },
     mutate: async (_actor, tool, input) => {
       calls.mutations.push({ tool, input });

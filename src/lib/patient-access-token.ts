@@ -70,7 +70,7 @@ export async function consumePatientAccessToken(rawToken: string, purpose: Patie
   });
 }
 
-export async function activatePatientWithToken(rawToken: string, passwordHash: string) {
+export async function activatePatientWithToken(rawToken: string, makePasswordHash: () => Promise<string>) {
   if (!/^[A-Za-z0-9_-]{40,60}$/.test(rawToken)) return null;
   const now = new Date();
   const tokenHash = hashPatientToken(rawToken);
@@ -86,6 +86,8 @@ export async function activatePatientWithToken(rawToken: string, passwordHash: s
     const [patient] = await tx.select({ id: patients.id }).from(patients)
       .where(and(eq(patients.id, token.patientId), eq(patients.status, "active"), isNull(patients.deletedAt))).limit(1);
     if (!account || !patient) return null;
+    // A one-time token and active account are locked before expensive hashing.
+    const passwordHash = await makePasswordHash();
     const [consumed] = await tx.update(patientAccessTokens).set({ consumedAt: now })
       .where(and(eq(patientAccessTokens.id, token.id), isNull(patientAccessTokens.consumedAt), gt(patientAccessTokens.expiresAt, now)))
       .returning({ id: patientAccessTokens.id });

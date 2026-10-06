@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 
-import { SESSION_COOKIE } from "@/lib/session";
+import { destroySession, SESSION_COOKIE } from "@/lib/session";
 
-/** POST /api/auth/logout — clears the session cookie (IMPLEMENTATION.md §1). */
+/** POST /api/auth/logout — revokes the persisted session and clears its cookie (IMPLEMENTATION.md §1). */
 export async function POST(request: Request): Promise<NextResponse> {
+  await destroySession();
   const response = NextResponse.redirect(new URL("/login", request.url), {
     status: 303,
   });

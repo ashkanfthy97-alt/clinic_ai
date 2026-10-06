@@ -6,8 +6,12 @@ import { redirect } from "next/navigation";
 import { db } from "@/db";
 import { users } from "@/db/schema";
 import { t } from "@/lib/i18n";
+import { consumeAuthRateLimit } from "@/lib/auth-rate-limit";
 import { verifyPassword } from "@/lib/password";
 import { createSession, destroySession, type Session } from "@/lib/session";
+
+// Public dummy digest equalizes expensive verification for unknown/inactive accounts; it is never an account credential.
+const DUMMY_PASSWORD_HASH = `scrypt:${"00".repeat(16)}:${"00".repeat(64)}`;
 
 export type LoginState = { error?: string };
 
@@ -29,9 +33,11 @@ export async function login(
   const email = String(formData.get("email") ?? "").trim().toLowerCase();
   const password = String(formData.get("password") ?? "");
 
-  if (!email || !password) {
+  if (!email || email.length > 254 || !password || password.length > 256) {
     return { error: t.login.invalid };
   }
+
+  if (!await consumeAuthRateLimit("staff-login", email)) return { error: t.login.invalid };
 
   const [user] = await db
     .select()
@@ -39,7 +45,8 @@ export async function login(
     .where(eq(users.email, email))
     .limit(1);
 
-  if (!user || !user.isActive || !verifyPassword(password, user.passwordHash)) {
+  const verified = verifyPassword(password, user?.passwordHash ?? DUMMY_PASSWORD_HASH);
+  if (!user || !user.isActive || !verified) {
     return { error: t.login.invalid };
   }
 

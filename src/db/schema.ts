@@ -1,7 +1,9 @@
 import { sql } from "drizzle-orm";
+export { assistantProviderOperations, assistantProviderWindows } from "./provider-limit-schema";
 import {
   boolean,
   check,
+  foreignKey,
   index,
   integer,
   pgEnum,
@@ -394,3 +396,33 @@ export type NewToothRecord = typeof toothRecords.$inferInsert;
 export type TreatmentRecord = typeof treatmentRecords.$inferSelect;
 export type NewTreatmentRecord = typeof treatmentRecords.$inferInsert;
 export type AuditLogEntry = typeof auditLog.$inferSelect;
+
+/* Persisted staff session revocation and expiry. Legacy cookies require fresh login. */
+export const staffSessions = pgTable("staff_sessions", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id").notNull(),
+  tokenHash: varchar("token_hash", { length: 64 }).notNull(),
+  passwordFingerprint: varchar("password_fingerprint", { length: 64 }).notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  // Match PostgreSQL's constraint name from the already approved inline REFERENCES migration.
+  foreignKey({ name: "staff_sessions_user_id_fkey", columns: [table.userId], foreignColumns: [users.id] }).onDelete("cascade"),
+  uniqueIndex("staff_sessions_token_hash_unique").on(table.tokenHash),
+  index("staff_sessions_user_expiry_idx").on(table.userId, table.expiresAt),
+]);
+
+/* Persisted patient portal sessions so logout and password changes invalidate replayed cookies. */
+export const patientSessions = pgTable("patient_sessions", {
+  id: serial("id").primaryKey(),
+  patientAccountId: integer("patient_account_id").notNull().references(() => patientAccounts.id, { onDelete: "cascade" }),
+  tokenHash: varchar("token_hash", { length: 64 }).notNull(),
+  passwordFingerprint: varchar("password_fingerprint", { length: 64 }).notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("patient_sessions_token_hash_unique").on(table.tokenHash),
+  index("patient_sessions_account_expiry_idx").on(table.patientAccountId, table.expiresAt),
+]);

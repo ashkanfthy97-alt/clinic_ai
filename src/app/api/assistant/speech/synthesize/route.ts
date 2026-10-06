@@ -1,5 +1,6 @@
 import { synthesizePersianSpeech } from "@/lib/assistant/providers/azure-speech";
 import { isSameOriginPost, resolveAssistantContext } from "@/lib/assistant/request-context";
+import { acquireProviderLease, providerLimitResponse } from "@/lib/assistant/provider-limits";
 
 export const runtime = "nodejs";
 
@@ -34,9 +35,15 @@ export async function POST(request: Request): Promise<Response> {
   let body: unknown;
   try { body = JSON.parse(raw); } catch { return Response.json({ ok: false }, { status: 400, headers: { "Cache-Control": "no-store" } }); }
   if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).some((key) => key !== "text") || typeof (body as { text?: unknown }).text !== "string" || !(body as { text: string }).text.trim() || (body as { text: string }).text.length > 3_000) return Response.json({ ok: false }, { status: 400, headers: { "Cache-Control": "no-store" } });
+  const text = (body as { text: string }).text.trim();
+  const lease = await acquireProviderLease({ actor: actor.context.actor, operation: "synthesize", payload: text, signal: request.signal });
+  if (!lease.ok) return providerLimitResponse(lease);
   try {
-    const bytes = await synthesizePersianSpeech((body as { text: string }).text, { key, region, voice: process.env.ASSISTANT_AZURE_SPEECH_VOICE });
+    const bytes = await synthesizePersianSpeech(text, { key, region, voice: process.env.ASSISTANT_AZURE_SPEECH_VOICE,
+      fetchImpl: (url, init) => fetch(url, { ...init, signal: AbortSignal.any([lease.signal, ...(init?.signal ? [init.signal] : [])]) }),
+    });
     const audio = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
     return new Response(audio, { headers: { "Content-Type": "audio/mpeg", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
   } catch { return Response.json({ ok: false, code: "speech_unavailable" }, { status: 502, headers: { "Cache-Control": "no-store" } }); }
+  finally { await lease.release(); }
 }

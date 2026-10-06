@@ -36,7 +36,7 @@ export async function bookPatientAppointment(_previous: PatientBookingState, for
       if (!patient || !account) return false;
 
       const { start: dayStart, end: dayEnd } = clinicDayRange(startAt);
-      const candidates = await getAvailableSlotsForDoctor(dentistId, dayStart, dayEnd);
+      const candidates = await getAvailableSlotsForDoctor(dentistId, dayStart, dayEnd, tx);
       const slot = findExactAvailableSlot(candidates, startAt);
       if (!slot) return false;
       const [created] = await tx.insert(appointments).values({

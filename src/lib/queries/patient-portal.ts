@@ -1,3 +1,5 @@
+import { requirePatientSession } from "@/lib/patient-session";
+import { t } from "@/lib/i18n";
 import { and, desc, eq, gte, inArray, isNull, lt } from "drizzle-orm";
 
 import { db } from "@/db";
@@ -5,6 +7,8 @@ import { appointments, patients, toothRecords, treatmentRecords, users } from "@
 import { toPatientBusySlots } from "@/lib/patient-calendar";
 
 export async function getOwnPortalAppointments(patientId: number) {
+  const session = await requirePatientSession();
+  if (session.patientId !== patientId) throw new Error(t.a11y.forbidden);
   return db.select({
     id: appointments.id,
     startAt: appointments.startAt,
@@ -19,6 +23,8 @@ export async function getOwnPortalAppointments(patientId: number) {
 }
 
 export async function getOwnPortalChart(patientId: number) {
+  const session = await requirePatientSession();
+  if (session.patientId !== patientId) throw new Error(t.a11y.forbidden);
   const [teeth, treatments, profile] = await Promise.all([
     db.select({ fdiNumber: toothRecords.fdiNumber, status: toothRecords.status, updatedAt: toothRecords.updatedAt })
       .from(toothRecords).where(eq(toothRecords.patientId, patientId)).orderBy(toothRecords.fdiNumber),
@@ -48,6 +54,7 @@ export async function getOwnPortalChart(patientId: number) {
 }
 
 export async function getPatientBusySlotsForDoctor(doctorId: number, from: Date, to: Date) {
+  await requirePatientSession();
   const rows = await db.select({ startAt: appointments.startAt, endAt: appointments.endAt, status: appointments.status })
     .from(appointments)
     .where(and(eq(appointments.dentistId, doctorId), inArray(appointments.status, ["scheduled", "confirmed"]),

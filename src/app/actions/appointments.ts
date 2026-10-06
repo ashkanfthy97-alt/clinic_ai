@@ -13,7 +13,8 @@ import { revalidatePath } from "next/cache";
 
 import { db } from "@/db";
 import { appointments, auditLog, patients, users } from "@/db/schema";
-import { canApplyAppointmentAction, isValidAppointmentWindow } from "@/lib/appointment-rules";
+import { isValidAppointmentWindow } from "@/lib/appointment-rules";
+import { appointmentHasCheckIn, isAppointmentMutationAllowed } from "@/lib/appointment-mutation-policy";
 import { parseClinicDateTimeLocal } from "@/lib/clinic-time";
 import { clinicDayRange } from "@/lib/clinic-time";
 import { findExactAvailableSlot } from "@/lib/availability";
@@ -70,30 +71,9 @@ async function changeStatus(
         .where(and(eq(appointments.id, id), isNull(appointments.deletedAt)))
         .for("update")
         .limit(1);
-      if (!current || !canApplyAppointmentAction(current.status, action)) {
+      if (!current || !await isAppointmentMutationAllowed(tx, current, action)) {
         return { ok: false as const, error: t.appointment.errors.state };
       }
-      if (action === "confirm" && current.startAt <= new Date()) {
-        return { ok: false as const, error: t.appointment.errors.state };
-      }
-      if (action === "no-show" && current.startAt > new Date()) {
-        return { ok: false as const, error: t.appointment.errors.state };
-      }
-      if (action !== "confirm") {
-        const [existingCheckIn] = await tx
-          .select({ id: auditLog.id })
-          .from(auditLog)
-          .where(
-            and(
-              eq(auditLog.entity, "appointments"),
-              eq(auditLog.entityId, String(id)),
-              eq(auditLog.action, "appointment.check-in"),
-            ),
-          )
-          .limit(1);
-        if (existingCheckIn) return { ok: false as const, error: t.appointment.errors.state };
-      }
-
       const nextStatus = action === "confirm" ? "confirmed" : action === "cancel" ? "cancelled" : "no_show";
       const now = new Date();
       const [updated] = await tx
@@ -157,27 +137,16 @@ export async function checkInAppointment(id: number): Promise<AppointmentActionR
   try {
     const outcome = await db.transaction(async (tx) => {
       const [current] = await tx
-        .select({ id: appointments.id, patientId: appointments.patientId, status: appointments.status })
+        .select({ id: appointments.id, patientId: appointments.patientId, status: appointments.status, startAt: appointments.startAt })
         .from(appointments)
         .where(and(eq(appointments.id, appointmentId), isNull(appointments.deletedAt)))
         .for("update")
         .limit(1);
-      if (!current || !canApplyAppointmentAction(current.status, "check-in")) {
+      if (!current || !await isAppointmentMutationAllowed(tx, current, "check-in")) {
         return { ok: false as const, error: t.appointment.errors.state };
       }
 
-      const [existing] = await tx
-        .select({ id: auditLog.id })
-        .from(auditLog)
-        .where(
-          and(
-            eq(auditLog.entity, "appointments"),
-            eq(auditLog.entityId, String(appointmentId)),
-            eq(auditLog.action, "appointment.check-in"),
-          ),
-        )
-        .limit(1);
-      if (existing) {
+      if (await appointmentHasCheckIn(tx, appointmentId)) {
         return { ok: true as const, appointmentId, patientId: current.patientId, alreadyDone: true };
       }
 
@@ -238,7 +207,7 @@ export async function createAppointment(
       if (!dentist) return { ok: false as const, error: t.appointment.errors.dentist };
 
       const { start: dayStart, end: dayEnd } = clinicDayRange(startAt);
-      const slots = await getAvailableSlotsForDoctor(dentistId, dayStart, dayEnd);
+      const slots = await getAvailableSlotsForDoctor(dentistId, dayStart, dayEnd, tx);
       const approvedSlot = findExactAvailableSlot(slots, startAt);
       if (!approvedSlot) return { ok: false as const, error: t.appointment.errors.conflict };
       const endAt = approvedSlot.endAt;
@@ -249,26 +218,14 @@ export async function createAppointment(
       let oldAppointment: { id: number; patientId: number; status: AppointmentStatus } | null = null;
       if (oldId) {
         const [oldRow] = await tx
-          .select({ id: appointments.id, patientId: appointments.patientId, status: appointments.status })
+          .select({ id: appointments.id, patientId: appointments.patientId, status: appointments.status, startAt: appointments.startAt })
           .from(appointments)
           .where(and(eq(appointments.id, oldId), isNull(appointments.deletedAt)))
           .for("update")
           .limit(1);
-        if (!oldRow || !canApplyAppointmentAction(oldRow.status, "cancel") || oldRow.patientId !== patientId) {
+        if (!oldRow || !await isAppointmentMutationAllowed(tx, oldRow, "reschedule") || oldRow.patientId !== patientId) {
           return { ok: false as const, error: t.appointment.errors.state };
         }
-        const [checkedIn] = await tx
-          .select({ id: auditLog.id })
-          .from(auditLog)
-          .where(
-            and(
-              eq(auditLog.entity, "appointments"),
-              eq(auditLog.entityId, String(oldId)),
-              eq(auditLog.action, "appointment.check-in"),
-            ),
-          )
-          .limit(1);
-        if (checkedIn) return { ok: false as const, error: t.appointment.errors.checkedIn };
         oldAppointment = oldRow;
       }
 

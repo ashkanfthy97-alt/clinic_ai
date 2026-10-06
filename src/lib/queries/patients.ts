@@ -1,3 +1,4 @@
+import { requireSession } from "@/lib/session";
 import { and, desc, eq, ilike, isNotNull, isNull, or } from "drizzle-orm";
 import { cache } from "react";
 
@@ -5,6 +6,7 @@ import { db } from "@/db";
 import { appointments, medicalHistories, patients, toothRecords, treatmentRecords, users } from "@/db/schema";
 
 export const getPatientProfile = cache(async (patientId: number) => {
+  await requireSession();
   const [row] = await db
     .select({
       id: patients.id,
@@ -30,8 +32,9 @@ export const getPatientProfile = cache(async (patientId: number) => {
   return row ?? null;
 });
 
-export const getPatientLatestVisits = cache(async (patientId: number) =>
-  db
+export const getPatientLatestVisits = cache(async (patientId: number) => {
+  await requireSession();
+  return db
     .select({
       id: appointments.id,
       startAt: appointments.startAt,
@@ -43,11 +46,12 @@ export const getPatientLatestVisits = cache(async (patientId: number) =>
     .innerJoin(users, eq(appointments.dentistId, users.id))
     .where(and(eq(appointments.patientId, patientId), isNull(appointments.deletedAt)))
     .orderBy(desc(appointments.startAt))
-    .limit(3),
-);
+    .limit(3);
+});
 
-export const getPatientAppointments = cache(async (patientId: number) =>
-  db
+export const getPatientAppointments = cache(async (patientId: number) => {
+  await requireSession();
+  return db
     .select({
       id: appointments.id,
       status: appointments.status,
@@ -60,11 +64,12 @@ export const getPatientAppointments = cache(async (patientId: number) =>
     .from(appointments)
     .innerJoin(users, eq(appointments.dentistId, users.id))
     .where(and(eq(appointments.patientId, patientId), isNull(appointments.deletedAt)))
-    .orderBy(appointments.startAt),
-);
+    .orderBy(appointments.startAt);
+});
 
-export const getPatientTreatments = cache(async (patientId: number) =>
-  db
+export const getPatientTreatments = cache(async (patientId: number) => {
+  await requireSession();
+  return db
     .select({
       id: treatmentRecords.id,
       performedAt: treatmentRecords.performedAt,
@@ -76,10 +81,11 @@ export const getPatientTreatments = cache(async (patientId: number) =>
     .from(treatmentRecords)
     .innerJoin(users, eq(treatmentRecords.dentistId, users.id))
     .where(eq(treatmentRecords.patientId, patientId))
-    .orderBy(desc(treatmentRecords.performedAt)),
-);
+    .orderBy(desc(treatmentRecords.performedAt));
+});
 
 export const getPatientDentalChart = cache(async (patientId: number) => {
+  await requireSession();
   const [teeth, treatments] = await Promise.all([
     db
       .select({
@@ -136,7 +142,8 @@ export function createPatientQueries() {
 
   return {
     /** List active patients or search by code, name, or phone. */
-    search: (q: string) => {
+    search: async (q: string) => {
+      await requireSession();
       const term = q.trim() ? `%${q.trim()}%` : null;
       const conditions = [isNull(patients.deletedAt)];
       if (term) {

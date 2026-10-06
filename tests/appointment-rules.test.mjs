@@ -1,5 +1,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import * as rules from "../src/lib/appointment-rules.ts";
+
+test("shared mutation policy rejects final-state and checked-in rescheduling/cancellation", () => {
+  const now = new Date("2035-01-01T08:00:00Z");
+  const state = { status: "scheduled", startAt: new Date("2035-01-01T10:00:00Z"), checkedIn: false };
+  assert.equal(typeof rules.canMutateAppointment, "function");
+  for (const status of ["cancelled", "completed", "no_show"]) {
+    for (const action of ["reschedule", "edit", "cancel"]) assert.equal(rules.canMutateAppointment({ ...state, status }, action, now), false);
+  }
+  for (const action of ["reschedule", "edit", "cancel", "no-show"]) assert.equal(rules.canMutateAppointment({ ...state, checkedIn: true }, action, now), false);
+  assert.equal(rules.canMutateAppointment(state, "reschedule", now), true);
+  assert.equal(rules.canMutateAppointment(state, "cancel", now), true);
+  assert.equal(rules.canMutateAppointment(state, "no-show", now), false);
+  assert.equal(rules.canMutateAppointment({ ...state, startAt: new Date("2034-12-31T10:00:00Z") }, "confirm", now), false);
+});
 
 import {
   canApplyAppointmentAction,

@@ -6,10 +6,11 @@ import { redirect } from "next/navigation";
 import { db } from "@/db";
 import { patientAccounts, patients } from "@/db/schema";
 import { normalizePatientIdentifier, resolvePatientCredentials } from "@/lib/patient-auth-rules";
-import { clearPatientRateLimit, consumePatientRateLimit } from "@/lib/patient-rate-limit";
+import { clearPatientRateLimit } from "@/lib/patient-rate-limit";
 import { createPatientSession, destroyPatientSession } from "@/lib/patient-session";
 import { activatePatientWithToken, consumePatientAccessToken } from "@/lib/patient-access-token";
-import { hashPassword } from "@/lib/password";
+import { consumeAuthRateLimit } from "@/lib/auth-rate-limit";
+import { hashPasswordAsync } from "@/lib/password";
 import { t } from "@/lib/i18n";
 
 export type PatientLoginState = { error?: string };
@@ -18,8 +19,8 @@ export async function loginPatient(_previous: PatientLoginState, formData: FormD
   const identifier = String(formData.get("identifier") ?? "").trim();
   const password = String(formData.get("password") ?? "");
   const normalized = normalizePatientIdentifier(identifier);
-  if (!normalized || !password || password.length > 256) return { error: t.portal.invalidLogin };
-  if (!await consumePatientRateLimit(`login:${normalized}`)) return { error: t.portal.invalidLogin };
+  if (identifier.length > 254 || !normalized || !password || password.length > 256) return { error: t.portal.invalidLogin };
+  if (!await consumeAuthRateLimit("patient-login", normalized)) return { error: t.portal.invalidLogin };
 
   const identityCondition = normalized.startsWith("email:")
     ? sql`lower(${patients.email}) = ${normalized.slice(6)}`
@@ -46,7 +47,7 @@ export async function loginPatient(_previous: PatientLoginState, formData: FormD
     active: row.activatedAt !== null && row.status === "active" && row.deletedAt === null,
   })), identifier, password);
   if (!account) return { error: t.portal.invalidLogin };
-  await clearPatientRateLimit(`login:${normalized}`);
+  await clearPatientRateLimit(`auth:patient-login:identifier:${normalized}`);
 
   await db.update(patientAccounts).set({ lastLoginAt: new Date() })
     .where(sql`${patientAccounts.patientId} = ${account.patientId}`);
@@ -60,6 +61,7 @@ export async function logoutPatient() {
 }
 
 export async function redeemPatientPortalLink(rawToken: string): Promise<PatientLoginState> {
+  if (!/^[A-Za-z0-9_-]{40,60}$/.test(rawToken) || !await consumeAuthRateLimit("patient-link", rawToken)) return { error: t.portal.invalidToken };
   const redeemed = await consumePatientAccessToken(rawToken, "portal_access");
   if (!redeemed) return { error: t.portal.invalidToken };
   await createPatientSession({ patientId: redeemed.patientId, authMethod: "magic_link" });
@@ -73,7 +75,8 @@ export async function activatePatientAccount(_previous: PatientLoginState, formD
   if (password.length < 10 || password.length > 256 || password !== confirmation) {
     return { error: t.portal.passwordMismatch };
   }
-  const activated = await activatePatientWithToken(rawToken, hashPassword(password));
+  if (!/^[A-Za-z0-9_-]{40,60}$/.test(rawToken) || !await consumeAuthRateLimit("patient-activation", rawToken)) return { error: t.portal.activationFailed };
+  const activated = await activatePatientWithToken(rawToken, () => hashPasswordAsync(password));
   if (!activated) return { error: t.portal.activationFailed };
   await createPatientSession({ patientId: activated.patientId, authMethod: "password" });
   redirect("/portal");

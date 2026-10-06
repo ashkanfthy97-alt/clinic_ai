@@ -4,6 +4,7 @@ import type { ConversationProvider } from "@/lib/assistant/providers/contracts";
 import { createOpenAIResponsesProvider } from "@/lib/assistant/providers/openai-responses";
 import { createAssistantOrchestrator } from "@/lib/assistant/orchestrator";
 import { isSameOriginPost, resolveAssistantContext } from "@/lib/assistant/request-context";
+import { acquireProviderLease, providerLimitResponse } from "@/lib/assistant/provider-limits";
 
 export const runtime = "nodejs";
 
@@ -58,15 +59,51 @@ export async function POST(request: Request): Promise<Response> {
   if (!provider) return Response.json({ ok: false, code: "assistant_unconfigured" }, { status: 503, headers: { "Cache-Control": "no-store" } });
   const context = resolved.context;
   const requestId = typeof data.requestId === "string" ? data.requestId : randomUUID();
-  const orchestrate = createAssistantOrchestrator(provider);
+  const lease = await acquireProviderLease({ actor: context.actor, operation: "assistant", requestId, payload: data.message.trim(), signal: request.signal });
+  if (!lease.ok) return providerLimitResponse(lease);
+  const pendingProviderWork = new Set<Promise<unknown>>();
+  const orchestrate = createAssistantOrchestrator({
+    async *streamTurn(input, signal) {
+      const iterator = provider.streamTurn(input, AbortSignal.any([signal, lease.signal]))[Symbol.asyncIterator]();
+      while (true) {
+        const pending = Promise.resolve(iterator.next());
+        pendingProviderWork.add(pending);
+        let next;
+        try { next = await pending; } finally { pendingProviderWork.delete(pending); }
+        if (lease.signal.aborted) throw new Error("cancelled");
+        if (next.done) return;
+        yield next.value;
+      }
+    },
+  });
   const encoder = new TextEncoder();
+  let cancelled = false;
+  let pumping: Promise<void> | undefined;
   const stream = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      try {
-        for await (const event of orchestrate({ context, message: data.message as string, requestId })) controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
-      } catch {
-        controller.enqueue(encoder.encode(`${JSON.stringify({ type: "error", requestId, code: "provider_error" })}\n`));
-      } finally { controller.close(); }
+    start(controller) {
+      pumping = (async () => {
+        try {
+          for await (const event of orchestrate({ context, message: data.message as string, requestId })) {
+            if (cancelled || lease.signal.aborted) break;
+            controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+          }
+        } catch {
+          if (!cancelled && !lease.signal.aborted) controller.enqueue(encoder.encode(`${JSON.stringify({ type: "error", requestId, code: "provider_error" })}\n`));
+        } finally {
+          lease.cancel();
+          // The orchestrator can time out before its pending iterator settles.
+          // Hold database capacity until the aborted provider fetch has stopped.
+          await Promise.allSettled([...pendingProviderWork]);
+          await lease.release();
+          if (!cancelled) controller.close();
+        }
+      })();
+      return pumping;
+    },
+    async cancel() {
+      cancelled = true;
+      lease.cancel();
+      await pumping;
     },
   });
   return new Response(stream, { headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });

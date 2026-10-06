@@ -2,7 +2,7 @@ import { and, eq, gte, inArray, isNull, lt } from "drizzle-orm";
 
 import { db } from "@/db";
 import { appointments, doctorScheduleSettings, doctorTimeOff, doctorWeeklyAbsences, doctorWorkingDays, users } from "@/db/schema";
-import { clinicDayRange, clinicWeekDays, parseClinicDateTimeLocal, toClinicDateTimeLocal } from "@/lib/clinic-time";
+import { clinicDayRange, shiftClinicDate, parseClinicDateTimeLocal, toClinicDateTimeLocal } from "@/lib/clinic-time";
 import { generateAvailableSlots, type TimeRange } from "@/lib/availability";
 
 export async function getDoctorSchedule(doctorId: number) {
@@ -24,25 +24,27 @@ export async function getDoctorSchedule(doctorId: number) {
 const weekdayInTehran = (date: Date) => (new Date(toClinicDateTimeLocal(date).slice(0, 10) + "T00:00:00Z").getUTCDay() + 1) % 7;
 const localDayKey = (date: Date) => toClinicDateTimeLocal(date).slice(0, 10);
 
-export async function getAvailableSlotsForDoctor(doctorId: number, from: Date, to: Date) {
-  if (to <= from) return [];
-  const [doctor, schedule, absences, timeOff, bookings, settings] = await Promise.all([
-    db.select({ id: users.id }).from(users).where(and(eq(users.id, doctorId), eq(users.role, "doctor"), eq(users.isActive, true))).limit(1),
-    db.select().from(doctorWorkingDays).where(eq(doctorWorkingDays.doctorId, doctorId)),
-    db.select().from(doctorWeeklyAbsences).where(eq(doctorWeeklyAbsences.doctorId, doctorId)),
-    db.select({ startsAt: doctorTimeOff.startsAt, endsAt: doctorTimeOff.endsAt })
-      .from(doctorTimeOff).where(and(eq(doctorTimeOff.doctorId, doctorId), lt(doctorTimeOff.startsAt, to), gte(doctorTimeOff.endsAt, from))),
-    db.select({ startAt: appointments.startAt, endAt: appointments.endAt })
-      .from(appointments).where(and(eq(appointments.dentistId, doctorId), inArray(appointments.status, ["scheduled", "confirmed"]), isNull(appointments.deletedAt), lt(appointments.startAt, to), gte(appointments.endAt, from))),
-    db.select({ duration: doctorScheduleSettings.slotDurationMinutes }).from(doctorScheduleSettings)
-      .where(eq(doctorScheduleSettings.doctorId, doctorId)).limit(1),
-  ]);
+export type AvailabilityExecutor = Pick<typeof db, "select">;
+
+/** Booking callers must supply their transaction so capacity reads never acquire another pool connection. */
+export async function getAvailableSlotsForDoctor(doctorId: number, from: Date, to: Date, executor: AvailabilityExecutor = db) {
+  if (!Number.isFinite(from.getTime()) || !Number.isFinite(to.getTime()) || to <= from || to.getTime() - from.getTime() > 90 * 86400000) return [];
+  // A transaction is one pg client: await each query rather than queue concurrent client.query calls.
+  const doctor = await executor.select({ id: users.id }).from(users).where(and(eq(users.id, doctorId), eq(users.role, "doctor"), eq(users.isActive, true))).limit(1);
+  const schedule = await executor.select().from(doctorWorkingDays).where(eq(doctorWorkingDays.doctorId, doctorId));
+  const absences = await executor.select().from(doctorWeeklyAbsences).where(eq(doctorWeeklyAbsences.doctorId, doctorId));
+  const timeOff = await executor.select({ startsAt: doctorTimeOff.startsAt, endsAt: doctorTimeOff.endsAt })
+    .from(doctorTimeOff).where(and(eq(doctorTimeOff.doctorId, doctorId), lt(doctorTimeOff.startsAt, to), gte(doctorTimeOff.endsAt, from)));
+  const bookings = await executor.select({ startAt: appointments.startAt, endAt: appointments.endAt })
+    .from(appointments).where(and(eq(appointments.dentistId, doctorId), inArray(appointments.status, ["scheduled", "confirmed"]), isNull(appointments.deletedAt), lt(appointments.startAt, to), gte(appointments.endAt, from)));
+  const settings = await executor.select({ duration: doctorScheduleSettings.slotDurationMinutes }).from(doctorScheduleSettings)
+    .where(eq(doctorScheduleSettings.doctorId, doctorId)).limit(1);
   if (!doctor.length) return [];
   const scheduleByDay = new Map(schedule.map((day) => [day.dayOfWeek, day]));
   const available: TimeRange[] = [];
   const durationMinutes = settings[0]?.duration ?? 90;
   const now = new Date();
-  for (const day of clinicWeekDays(from)) {
+  for (let day = clinicDayRange(from).start; day < to; day = shiftClinicDate(day, 1)) {
     const { start: dayStart, end: dayEnd } = clinicDayRange(day);
     if (dayEnd <= from || dayStart >= to) continue;
     const key = localDayKey(day);

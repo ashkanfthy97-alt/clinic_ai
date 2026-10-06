@@ -34,27 +34,59 @@ function wavBlob(samples: Float32Array): Blob {
 
 export function useAssistantVoice(onTranscript: (text: string) => void) {
   const [state, dispatch] = useReducer(assistantVoiceReducer, initialAssistantVoiceState);
-  const capture = useRef<{ stream: MediaStream; context: AudioContext; processor: ScriptProcessorNode; chunks: Float32Array[] } | null>(null);
+  const capture = useRef<{ stream: MediaStream; context: AudioContext; source: MediaStreamAudioSourceNode; processor: ScriptProcessorNode; output: GainNode; chunks: Float32Array[] } | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const objectUrl = useRef<string | null>(null);
   const stopRef = useRef<() => void>(() => undefined);
   const requestRef = useRef<AbortController | null>(null);
+  const generation = useRef(0);
+  const mounted = useRef(true);
+
+  const releaseCapture = useCallback(async (current: NonNullable<typeof capture.current>) => {
+    current.processor.onaudioprocess = null;
+    current.source.disconnect(); current.processor.disconnect(); current.output.disconnect();
+    current.stream.getTracks().forEach((track) => track.stop());
+    if (current.context.state !== "closed") await current.context.close();
+  }, []);
 
   const stopSpeaking = useCallback(() => {
     audioRef.current?.pause();
-    if (audioRef.current) audioRef.current.src = "";
+    if (audioRef.current) { audioRef.current.onended = null; audioRef.current.src = ""; }
     if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
     audioRef.current = null; objectUrl.current = null;
-    dispatch({ type: "idle" });
+    if (mounted.current) dispatch({ type: "idle" });
   }, []);
 
-  const start = useCallback(async () => {
+  const cancel = useCallback(async () => {
+    generation.current += 1;
+    const current = capture.current;
+    capture.current = null;
+    requestRef.current?.abort();
+    requestRef.current = null;
     stopSpeaking();
+    if (current) {
+      try { await releaseCapture(current); } catch { /* tracks and nodes were already released */ }
+    }
+  }, [releaseCapture, stopSpeaking]);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; void cancel(); };
+  }, [cancel]);
+
+  const start = useCallback(async () => {
+    if (!mounted.current) return;
+    void cancel();
+    const token = generation.current;
     if (!navigator.mediaDevices?.getUserMedia || !window.AudioContext) { dispatch({ type: "error" }); return; }
     let stream: MediaStream | undefined;
     let context: AudioContext | undefined;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+      if (!mounted.current || generation.current !== token) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       context = new AudioContext();
       const source = context.createMediaStreamSource(stream);
       const processor = context.createScriptProcessor(4096, 1, 1);
@@ -68,24 +100,25 @@ export function useAssistantVoice(onTranscript: (text: string) => void) {
         if (chunks.reduce((size, part) => size + part.length, 0) > context!.sampleRate * 30) stopRef.current();
       };
       source.connect(processor); processor.connect(silentOutput); silentOutput.connect(context.destination);
-      capture.current = { stream, context, processor, chunks };
+      capture.current = { stream, context, source, processor, output: silentOutput, chunks };
       dispatch({ type: "recording" });
     } catch {
       stream?.getTracks().forEach((track) => track.stop());
-      if (context && context.state !== "closed") await context.close();
-      dispatch({ type: "error" });
+      if (context && context.state !== "closed") { try { await context.close(); } catch { /* microphone tracks are stopped */ } }
+      if (mounted.current && generation.current === token) dispatch({ type: "error" });
     }
-  }, [stopSpeaking]);
+  }, [cancel]);
 
   const stop = useCallback(async () => {
     const current = capture.current;
     if (!current) return;
+    const token = generation.current;
     capture.current = null;
-    current.processor.disconnect(); current.stream.getTracks().forEach((track) => track.stop());
-    await current.context.close();
-    dispatch({ type: "transcribing" });
     let controller: AbortController | null = null;
     try {
+      await releaseCapture(current);
+      if (!mounted.current || generation.current !== token) return;
+      dispatch({ type: "transcribing" });
       const total = current.chunks.reduce((size, part) => size + part.length, 0);
       const combined = new Float32Array(total);
       let offset = 0;
@@ -96,29 +129,19 @@ export function useAssistantVoice(onTranscript: (text: string) => void) {
       requestRef.current = controller;
       const response = await fetch("/api/assistant/speech/transcribe", { method: "POST", headers: { "Content-Type": "audio/wav" }, body: audio, signal: controller.signal });
       const payload = await response.json() as { ok?: boolean; text?: string };
+      if (!mounted.current || generation.current !== token || controller.signal.aborted) return;
       if (!response.ok || !payload.ok) throw new Error("speech unavailable");
       if (payload.text?.trim()) onTranscript(payload.text.trim());
       dispatch({ type: "idle" });
-    } catch { if (!controller?.signal.aborted) dispatch({ type: "error" }); }
+    } catch { if (mounted.current && generation.current === token && !controller?.signal.aborted) dispatch({ type: "error" }); }
     finally { if (requestRef.current === controller) requestRef.current = null; }
-  }, [onTranscript]);
+  }, [onTranscript, releaseCapture]);
   useEffect(() => { stopRef.current = () => { void stop(); }; }, [stop]);
 
-  const cancel = useCallback(async () => {
-    const current = capture.current;
-    capture.current = null;
-    requestRef.current?.abort();
-    requestRef.current = null;
-    if (current) {
-      current.processor.disconnect(); current.stream.getTracks().forEach((track) => track.stop());
-      await current.context.close();
-    }
-    stopSpeaking();
-    dispatch({ type: "idle" });
-  }, [stopSpeaking]);
-
   const speak = useCallback(async (text: string) => {
-    if (!text.trim()) return;
+    if (!text.trim() || !mounted.current) return;
+    void cancel();
+    const token = generation.current;
     let controller: AbortController | null = null;
     try {
       controller = new AbortController();
@@ -126,7 +149,7 @@ export function useAssistantVoice(onTranscript: (text: string) => void) {
       const response = await fetch("/api/assistant/speech/synthesize", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: text.slice(0, 3_000) }), signal: controller.signal });
       if (!response.ok) throw new Error("speech unavailable");
       const blob = await response.blob();
-      if (controller.signal.aborted) return;
+      if (!mounted.current || generation.current !== token || controller.signal.aborted) return;
       stopSpeaking();
       objectUrl.current = URL.createObjectURL(blob);
       const audio = new Audio(objectUrl.current);
@@ -134,9 +157,9 @@ export function useAssistantVoice(onTranscript: (text: string) => void) {
       dispatch({ type: "speaking" });
       audio.onended = stopSpeaking;
       await audio.play();
-    } catch { if (!controller?.signal.aborted) { stopSpeaking(); dispatch({ type: "error" }); } }
+    } catch { if (mounted.current && generation.current === token && !controller?.signal.aborted) { stopSpeaking(); dispatch({ type: "error" }); } }
     finally { if (requestRef.current === controller) requestRef.current = null; }
-  }, [stopSpeaking]);
+  }, [cancel, stopSpeaking]);
 
   return { state, start, stop, cancel, speak, stopSpeaking };
 }

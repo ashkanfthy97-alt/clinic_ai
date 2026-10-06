@@ -3,7 +3,7 @@
  * Format: scrypt:<salt hex>:<hash hex> (scryptSync, 64 bytes, default params).
  */
 
-import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { randomBytes, scrypt, scryptSync, timingSafeEqual } from "node:crypto";
 
 const KEY_LEN = 64;
 
@@ -28,4 +28,13 @@ export function verifyPassword(
 
   const actual = scryptSync(password, salt, KEY_LEN);
   return timingSafeEqual(actual, expected);
+}
+
+/** Async hashing keeps activation off the request event loop. Called only after token validation. */
+export async function hashPasswordAsync(password: string): Promise<string> {
+  const salt = randomBytes(16);
+  const hash = await new Promise<Buffer>((resolve, reject) => {
+    scrypt(password, salt, KEY_LEN, (error, key) => error ? reject(error) : resolve(key));
+  });
+  return `scrypt:${salt.toString("hex")}:${hash.toString("hex")}`;
 }

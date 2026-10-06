@@ -1,3 +1,4 @@
+import { requireSession } from "@/lib/session";
 import { and, eq, gte, isNull, lt } from "drizzle-orm";
 
 import { db } from "@/db";
@@ -40,7 +41,8 @@ export function createAppointmentQueries() {
 
   return {
     /** Today's appointments for a dentist, or all dentists for reception. */
-    today: (dentistId?: number, now = new Date()) => {
+    today: async (dentistId?: number, now = new Date()) => {
+      await requireSession();
       const { start, end } = clinicDayRange(now);
       const conditions = [
         gte(appointments.startAt, start),
@@ -60,17 +62,20 @@ export function createAppointmentQueries() {
     },
 
     /** Appointments for a patient, including their history. */
-    byPatient: (patientId: number) =>
-      db
+    byPatient: async (patientId: number) => {
+      await requireSession();
+      return db
         .select(withRelations)
         .from(appointments)
         .innerJoin(patients, eq(appointments.patientId, patients.id))
         .innerJoin(users, eq(appointments.dentistId, users.id))
         .where(and(eq(appointments.patientId, patientId), isNull(appointments.deletedAt)))
-        .orderBy(appointments.startAt),
+        .orderBy(appointments.startAt);
+    },
 
     /** Week range uses [start, end) to avoid double-counting boundary slots. */
-    calendarWeek: (weekStart: Date, weekEnd: Date, dentistId?: number) => {
+    calendarWeek: async (weekStart: Date, weekEnd: Date, dentistId?: number) => {
+      await requireSession();
       const conditions = [
         gte(appointments.startAt, weekStart),
         lt(appointments.startAt, weekEnd),

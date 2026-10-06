@@ -1,3 +1,6 @@
+import { getPatientSession } from "@/lib/patient-session";
+import { t } from "@/lib/i18n";
+import { getSession, requireSession } from "@/lib/session";
 import {
   and,
   desc,
@@ -32,6 +35,7 @@ export type AppointmentOptions = {
 
 /** Shared between the app shell's booking button and the receptionist dashboard. */
 export const getAppointmentOptions = cache(async (): Promise<AppointmentOptions> => {
+  await requireSession();
   const now = new Date();
   const [patientOptions, dentistOptions] = await Promise.all([
     db
@@ -56,16 +60,18 @@ export const getAppointmentOptions = cache(async (): Promise<AppointmentOptions>
 });
 
 /** Minimal active dentist list for receptionist calendar filtering. */
-export const getCalendarDentists = cache(async () =>
-  db
+export const getCalendarDentists = cache(async () => {
+  if (!await getSession() && !await getPatientSession()) throw new Error(t.a11y.unauthorized);
+  return db
     .select({ id: users.id, fullName: users.fullName, calendarColor: users.calendarColor })
     .from(users)
     .where(and(eq(users.role, "doctor"), eq(users.isActive, true)))
-    .orderBy(users.fullName),
-);
+    .orderBy(users.fullName);
+});
 
 /** All receptionist dashboard data, with one appointment read for the day and look-ahead. */
 export async function getReceptionistDashboardData(now = new Date()) {
+  await requireSession();
   const { start: dayStart, end: dayEnd } = clinicDayRange(now);
   const lookAheadEnd = new Date(dayEnd.getTime() + 30 * 24 * 60 * 60 * 1000);
 
@@ -148,6 +154,7 @@ export async function getReceptionistDashboardData(now = new Date()) {
 
 /** Doctor-specific schedule, medical alerts, and recent treatment records. */
 export async function getDoctorDashboardData(dentistId: number, now = new Date()) {
+  await requireSession();
   const { start: dayStart, end: dayEnd } = clinicDayRange(now);
   const appointments = createAppointmentQueries();
 

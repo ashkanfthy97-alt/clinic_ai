@@ -19,18 +19,21 @@ function harness(options = {}) {
         confirmations.set(confirmationId, { actor, role, tool, payload, consumed: false });
         return { confirmationId, expiresAt: new Date(Date.now() + 300000) };
       },
-      executeConfirmed: async ({ actor, confirmationId, role, tool, payload }, mutate) => {
+      executeConfirmed: async ({ actor, confirmationId, role, tool }, prepare) => {
+        const prepared = await prepare();
+        if (!prepared) return null;
+        const payload = prepared.payload;
         const stored = confirmations.get(confirmationId);
         if (!stored || stored.consumed || stored.actor !== actor || stored.role !== role || stored.tool !== tool || JSON.stringify(stored.payload) !== JSON.stringify(payload)) return null;
         stored.consumed = true;
-        return mutate();
+        return prepared.mutate();
       },
       mutate: async (actor, tool, payload) => {
         calls.mutate.push({ actor, tool, payload });
         return { updated: true };
       },
       audit: options.audit ?? (async (event) => calls.audit.push(event)),
-    }),
+    }, { now: () => new Date("2035-01-01T00:00:00.000Z") }),
   };
 }
 
@@ -42,7 +45,7 @@ const staffInputs = {
   "staff.createTreatment": { patientId: 42, dentistId: 3, procedure: "ترمیم", toothRef: 11 },
   "staff.updateTreatment": { treatmentId: 8, procedure: "ترمیم" },
   "staff.completeTreatment": { patientId: 42, dentistId: 3, procedure: "ترمیم", toothRef: 11 },
-  "staff.createAppointment": { patientId: 42, dentistId: 3, startAt: "2026-10-10T08:00:00.000Z", reason: "معاینه" },
+  "staff.createAppointment": { patientId: 42, dentistId: 3, startAt: "2035-01-10T08:00:00.000Z", reason: "معاینه" },
   "staff.updateAppointment": { appointmentId: 9, reason: "پیگیری" },
   "staff.cancelAppointment": { appointmentId: 9, reason: "لغو" },
   "staff.updateDoctorAvailability": { doctorId: 3, workingDays: [], weeklyAbsences: [] },
@@ -80,7 +83,7 @@ test("patients cannot propose staff writes and only their own booking can be pro
   const h = harness();
   const context = { actor: { kind: "patient", patientId: 42, patientAccountId: 7 } };
   assert.deepEqual(await h.tools.propose(context, "staff.updateDentalChart", staffInputs["staff.updateDentalChart"]), { ok: false, code: "forbidden" });
-  const booking = await h.tools.propose(context, "patient.bookAppointment", { dentistId: 3, startAt: "2026-10-10T08:00:00.000Z" });
+  const booking = await h.tools.propose(context, "patient.bookAppointment", { dentistId: 3, startAt: "2035-01-10T08:00:00.000Z" });
   assert.equal(booking.ok, true);
   assert.equal(h.calls.preview[0].input.patientId, 42);
 });
@@ -101,7 +104,7 @@ test("a matching confirmation executes once; altered and replayed writes do not 
 test("patient booking binds the authenticated patient and a one-time confirmation", async () => {
   const h = harness();
   const context = { actor: { kind: "patient", patientId: 42, patientAccountId: 7 } };
-  const input = { dentistId: 3, startAt: "2026-10-10T08:00:00.000Z" };
+  const input = { dentistId: 3, startAt: "2035-01-10T08:00:00.000Z" };
   const proposal = await h.tools.propose(context, "patient.bookAppointment", input);
   assert.equal(proposal.ok, true);
   assert.equal(h.calls.preview[0].input.patientId, 42);
@@ -118,4 +121,19 @@ test("a post-commit audit failure cannot report an already committed write as fa
   const result = await h.tools.confirm(context, proposal.confirmationId, "staff.updatePatientNote", input);
   assert.deepEqual(result, { ok: true, data: { updated: true } });
   assert.equal(h.calls.mutate.length, 1);
+});
+
+test("schema-minimal optional note and reason are accepted; invalid values are not", async () => {
+  const h = harness();
+  const context = { actor: { kind: "staff", userId: 3, role: "doctor" } };
+  assert.equal((await h.tools.propose(context, "staff.updateDentalChart", { patientId: 42, fdiNumber: 11, status: "filled" })).ok, true);
+  assert.equal((await h.tools.propose(context, "staff.createAppointment", { patientId: 42, dentistId: 3, startAt: "2035-01-10T08:00:00.000Z" })).ok, true);
+  assert.deepEqual(await h.tools.propose(context, "staff.updateDentalChart", { patientId: 42, fdiNumber: 11, status: "filled", note: 7 }), { ok: false, code: "invalid_input" });
+});
+
+test("future appointment validation uses the injected clock, not calendar time", async () => {
+  const h = harness();
+  const context = { actor: { kind: "patient", patientId: 42, patientAccountId: 7 } };
+  assert.deepEqual(await h.tools.propose(context, "patient.bookAppointment", { dentistId: 3, startAt: "2034-12-31T08:00:00.000Z" }), { ok: false, code: "invalid_input" });
+  assert.equal((await h.tools.propose(context, "patient.bookAppointment", { dentistId: 3, startAt: "2035-01-10T08:00:00.000Z" })).ok, true);
 });

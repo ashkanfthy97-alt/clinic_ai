@@ -1,5 +1,6 @@
 import { transcribePersianSpeech } from "@/lib/assistant/providers/azure-speech";
 import { isSameOriginPost, resolveAssistantContext } from "@/lib/assistant/request-context";
+import { acquireProviderLease, providerLimitResponse } from "@/lib/assistant/provider-limits";
 
 export const runtime = "nodejs";
 
@@ -32,8 +33,13 @@ export async function POST(request: Request): Promise<Response> {
   if (request.headers.get("content-type")?.split(";")[0] !== "audio/wav") return Response.json({ ok: false }, { status: 415, headers: { "Cache-Control": "no-store" } });
   const audio = await readBounded(request, 5_000_000);
   if (!audio) return Response.json({ ok: false }, { status: 413, headers: { "Cache-Control": "no-store" } });
+  const lease = await acquireProviderLease({ actor: actor.context.actor, operation: "transcribe", payload: audio, signal: request.signal });
+  if (!lease.ok) return providerLimitResponse(lease);
   try {
-    const text = await transcribePersianSpeech(audio, { key, region });
+    const text = await transcribePersianSpeech(audio, { key, region,
+      fetchImpl: (url, init) => fetch(url, { ...init, signal: AbortSignal.any([lease.signal, ...(init?.signal ? [init.signal] : [])]) }),
+    });
     return Response.json({ ok: true, text }, { headers: { "Cache-Control": "no-store" } });
   } catch { return Response.json({ ok: false, code: "speech_unavailable" }, { status: 502, headers: { "Cache-Control": "no-store" } }); }
+  finally { await lease.release(); }
 }
