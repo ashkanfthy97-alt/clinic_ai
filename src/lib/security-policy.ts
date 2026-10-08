@@ -21,8 +21,9 @@ export function buildContentSecurityPolicy(nonce: string, development: boolean):
   return directives.join("; ");
 }
 
-const staffProtectedPrefixes = ["/dashboard", "/appointments", "/patients", "/availability"] as const;
+const staffProtectedPrefixes = ["/dashboard", "/appointments", "/patients", "/availability", "/team"] as const;
 const publicPatientPages = new Set(["/portal/login", "/portal/access", "/portal/activate", "/portal/forgot-password"]);
+const publicPlatformPages = new Set(["/platform/login"]);
 
 export function routeRequiresStaffSession(pathname: string): boolean {
   return staffProtectedPrefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
@@ -30,4 +31,8 @@ export function routeRequiresStaffSession(pathname: string): boolean {
 
 export function routeRequiresPatientSession(pathname: string): boolean {
   return (pathname === "/portal" || pathname.startsWith("/portal/")) && !publicPatientPages.has(pathname);
+}
+
+export function routeRequiresPlatformSession(pathname: string): boolean {
+  return (pathname === "/platform" || pathname.startsWith("/platform/")) && !publicPlatformPages.has(pathname);
 }

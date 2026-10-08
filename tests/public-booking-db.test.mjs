@@ -11,43 +11,45 @@ test("public OTP and daily reservations are atomic", {skip:!testUrl}, async t=>{
  const {reservePatientBooking}=await import("../src/lib/booking/reserve.ts");
  const {clinicDayRange,shiftClinicDate,parseClinicDateTimeLocal,toClinicDateTimeLocal}=await import("../src/lib/clinic-time.ts");
  process.env.SESSION_SECRET="public-booking-test-secret-not-production";
+ const suffix=randomUUID();
+ const [clinic]=await db.insert(schema.clinics).values({slug:`public-booking-${suffix.slice(0,8)}`,name:"Synthetic public booking clinic",status:"active"}).returning();
  const device=randomBytes(24).toString("hex"), phone="+9899"+String(randomInt(10000000,99999999)), codeList=[];
  const clock={now:new Date()};
  const service=createOtpService({now:()=>clock.now,send:async (_phone,code)=>{codeList.push(code);return true;}});
  let first;
  await t.test("one-time OTP, cooldown, attempts and delivery errors",async()=>{
-  first=await service.issue(phone,"booking",device,"test-"+randomUUID());
+  first=await service.issue(phone,"booking",device,"test-"+randomUUID(),clinic.id);
   assert.equal(first.ok,true);
   const cooldown=await service.issue(phone,"booking",device,"another-source");
   assert.equal(cooldown.code,"cooldown");
   const results=await Promise.all([service.verify(first.challengeId,codeList[0],device),service.verify(first.challengeId,codeList[0],device)]);
   assert.equal(results.filter(r=>r.ok).length,1);
   const otherPhone="+9899"+String(randomInt(10000000,99999999));
-  const bad=await service.issue(otherPhone,"booking",device,"test-"+randomUUID());
+  const bad=await service.issue(otherPhone,"booking",device,"test-"+randomUUID(),clinic.id);
   const actual=codeList.at(-1);const wrong=actual==="000000"?"000001":"000000";
   for(let i=0;i<5;i++)assert.equal((await service.verify(bad.challengeId,wrong,device)).ok,false);
   assert.equal((await service.verify(bad.challengeId,actual,device)).ok,false);
   const expiryPhone="+9899"+String(randomInt(10000000,99999999));
-  const expired=await service.issue(expiryPhone,"booking",device,"test-"+randomUUID());
+  const expired=await service.issue(expiryPhone,"booking",device,"test-"+randomUUID(),clinic.id);
   const expiredCode=codeList.at(-1);clock.now=new Date(clock.now.getTime()+300000);
   assert.equal((await service.verify(expired.challengeId,expiredCode,device)).ok,false);
   clock.now=new Date();
   const failing=createOtpService({send:async()=>false});
-  const failed=await failing.issue("+9899"+String(randomInt(10000000,99999999)),"booking",device,"test-"+randomUUID());
+  const failed=await failing.issue("+9899"+String(randomInt(10000000,99999999)),"booking",device,"test-"+randomUUID(),clinic.id);
   assert.equal(failed.code,"sms_unavailable");
  });
- const suffix=randomUUID();
  const [doctor]=await db.insert(schema.users).values({email:suffix+"@example.test",passwordHash:"test",fullName:"Test doctor",role:"doctor"}).returning();
  const [doctor2]=await db.insert(schema.users).values({email:suffix+"2@example.test",passwordHash:"test",fullName:"Test doctor 2",role:"doctor"}).returning();
- const [patient]=await db.insert(schema.patients).values({code:"TEST-"+randomBytes(6).toString("hex"),firstName:"Test",lastName:"Patient",phone}).returning();
- const [account]=await db.insert(schema.patientAccounts).values({patientId:patient.id,activatedAt:new Date()}).returning();
+ await db.insert(schema.clinicMemberships).values([{clinicId:clinic.id,userId:doctor.id,role:"doctor",status:"active"},{clinicId:clinic.id,userId:doctor2.id,role:"doctor",status:"active"}]);
+ const [patient]=await db.insert(schema.patients).values({clinicId:clinic.id,code:"TEST-"+randomBytes(6).toString("hex"),firstName:"Test",lastName:"Patient",phone}).returning();
+ const [account]=await db.insert(schema.patientAccounts).values({clinicId:clinic.id,patientId:patient.id,activatedAt:new Date()}).returning();
  for(const doctorId of [doctor.id,doctor2.id]){
-  await db.insert(schema.doctorScheduleSettings).values({doctorId,slotDurationMinutes:30});
-  await db.insert(schema.doctorWorkingDays).values(Array.from({length:7},(_,dayOfWeek)=>({doctorId,dayOfWeek,startTime:"10:00",endTime:"18:00"})));
+  await db.insert(schema.doctorScheduleSettings).values({clinicId:clinic.id,doctorId,slotDurationMinutes:30});
+  await db.insert(schema.doctorWorkingDays).values(Array.from({length:7},(_,dayOfWeek)=>({clinicId:clinic.id,doctorId,dayOfWeek,startTime:"10:00",endTime:"18:00"})));
  }
  const date=toClinicDateTimeLocal(shiftClinicDate(clinicDayRange().start,2)).slice(0,10);
  const startAt=parseClinicDateTimeLocal(date+"T10:00");
- const input={patientId:patient.id,patientAccountId:account.id,phone,device,dentistId:doctor.id,startAt,requestId:randomUUID()};
+ const input={clinicId:clinic.id,patientId:patient.id,patientAccountId:account.id,phone,device,dentistId:doctor.id,startAt,requestId:randomUUID()};
  await t.test("simultaneous bookings across dentists commit only once and retry returns receipt",async()=>{
   const inputs=[input,{...input,dentistId:doctor2.id,requestId:randomUUID()}];
   const results=await Promise.all(inputs.map(x=>reservePatientBooking(x)));
@@ -62,8 +64,8 @@ test("public OTP and daily reservations are atomic", {skip:!testUrl}, async t=>{
  });
  await t.test("failed capacity consumes no quota; day and browser limits remain independent",async()=>{
   const secondPhone="+9899"+String(randomInt(10000000,99999999));
-  const [second]=await db.insert(schema.patients).values({code:"TEST-"+randomBytes(6).toString("hex"),firstName:"Test2",lastName:"Patient",phone:secondPhone}).returning();
-  const [secondAccount]=await db.insert(schema.patientAccounts).values({patientId:second.id}).returning();
+  const [second]=await db.insert(schema.patients).values({clinicId:clinic.id,code:"TEST-"+randomBytes(6).toString("hex"),firstName:"Test2",lastName:"Patient",phone:secondPhone}).returning();
+  const [secondAccount]=await db.insert(schema.patientAccounts).values({clinicId:clinic.id,patientId:second.id}).returning();
   const params={...input,patientId:second.id,patientAccountId:secondAccount.id,phone:secondPhone,requestId:randomUUID(),startAt:parseClinicDateTimeLocal(date+"T05:00")};
   assert.equal((await reservePatientBooking(params)).code,"slot_unavailable");
   assert.equal((await reservePatientBooking({...params,startAt,requestId:randomUUID()})).code,"daily_limit");

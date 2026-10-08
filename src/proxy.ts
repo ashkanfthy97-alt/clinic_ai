@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { PATIENT_SESSION_COOKIE, SESSION_COOKIE } from "@/lib/session-cookie";
-import { buildContentSecurityPolicy, routeRequiresPatientSession, routeRequiresStaffSession } from "@/lib/security-policy";
+import { PATIENT_SESSION_COOKIE, PLATFORM_SESSION_COOKIE, SESSION_COOKIE } from "@/lib/session-cookie";
+import { buildContentSecurityPolicy, routeRequiresPatientSession, routeRequiresPlatformSession, routeRequiresStaffSession } from "@/lib/security-policy";
 
 function nextWithContentSecurityPolicy(request: NextRequest) {
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
@@ -32,6 +32,12 @@ export function proxy(request: NextRequest) {
       return NextResponse.redirect(loginUrl);
     }
     return nextWithContentSecurityPolicy(request);
+  }
+
+  if (routeRequiresPlatformSession(path) && !request.cookies.has(PLATFORM_SESSION_COOKIE)) {
+    const loginUrl = new URL("/platform/login", request.url);
+    loginUrl.searchParams.set("from", path + request.nextUrl.search);
+    return NextResponse.redirect(loginUrl);
   }
 
   if (routeRequiresStaffSession(path) && !request.cookies.has(SESSION_COOKIE)) {

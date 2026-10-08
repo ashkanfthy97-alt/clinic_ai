@@ -78,6 +78,7 @@ export const t = {
     appointments: "نوبت‌ها",
     patients: "بیماران",
     availability: "برنامهٔ کاری",
+    clinicTeam: "کادر مطب",
     logout: "خروج",
   },
 

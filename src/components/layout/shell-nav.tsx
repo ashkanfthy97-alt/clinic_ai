@@ -8,10 +8,11 @@ import { Logo } from "@/components/layout/logo";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
 import { userRole, type UserRole } from "@/lib/status";
+import type { ClinicRole } from "@/lib/clinic-context";
 
 import { NavIcon, navItems, type NavItem } from "./nav";
 
-type ShellUser = { fullName: string; role: UserRole };
+type ShellUser = { fullName: string; role: UserRole; clinicRole?: ClinicRole };
 
 /* --------------------------- active-link pill --------------------------- */
 
@@ -45,7 +46,7 @@ function NavLink({ item, onNavigate }: { item: NavItem; onNavigate?: () => void 
 /* -------------------------------- sidebar -------------------------------- */
 
 export function Sidebar({ user }: { user: ShellUser }) {
-  const items = navItems(user.role);
+  const items = navItems(user.role, user.clinicRole);
 
   return (
     <aside className="hidden w-64 shrink-0 flex-col border-e border-hairline bg-surface lg:flex">
@@ -82,7 +83,7 @@ export function Sidebar({ user }: { user: ShellUser }) {
 /* ------------------------------- icon rail ------------------------------- */
 
 export function IconRail({ user }: { user: ShellUser }) {
-  const items = navItems(user.role);
+  const items = navItems(user.role, user.clinicRole);
   return (
     <aside className="hidden w-[72px] shrink-0 flex-col items-center border-e border-hairline bg-surface py-4 md:flex lg:hidden">
       <div className="flex h-12 items-center">
@@ -130,7 +131,7 @@ export function MobileNav({
   open: boolean;
   onClose: () => void;
 }) {
-  const items = navItems(user.role);
+  const items = navItems(user.role, user.clinicRole);
   if (!open) return null;
 
   return (
@@ -160,7 +161,7 @@ export function MobileNav({
 /* --------------------------- bottom tab bar <768 -------------------------- */
 
 export function MobileTabBar({ user }: { user: ShellUser }) {
-  const items = navItems(user.role);
+  const items = navItems(user.role, user.clinicRole);
   return (
     <nav
       aria-label={t.nav.dashboard}

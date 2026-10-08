@@ -2,7 +2,7 @@ import { isIP } from "node:net";
 import { headers } from "next/headers";
 import { consumePatientRateLimit } from "@/lib/patient-rate-limit";
 
-type AuthFlow = "staff-login" | "patient-login" | "patient-activation" | "patient-link" | "clinic-registration" | "staff-password-reset" | "patient-password-reset";
+type AuthFlow = "staff-login" | "platform-login" | "patient-login" | "patient-activation" | "patient-link" | "clinic-registration" | "clinic-invitation" | "staff-password-reset" | "patient-password-reset";
 /** Atomic database windows work across workers. A global bucket also bounds identifier/IP spraying. */
 export async function consumeAuthRateLimit(flow: AuthFlow, identifier: string): Promise<boolean> {
   if (!await consumePatientRateLimit(`auth:${flow}:global`, flow === "staff-login" ? 100 : 300)) return false;

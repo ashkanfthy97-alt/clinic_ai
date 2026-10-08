@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 import importedConfig from "../next.config.ts";
-import { buildContentSecurityPolicy, routeRequiresPatientSession, routeRequiresStaffSession } from "../src/lib/security-policy.ts";
+import { buildContentSecurityPolicy, routeRequiresPatientSession, routeRequiresPlatformSession, routeRequiresStaffSession } from "../src/lib/security-policy.ts";
 
 const nextConfig = importedConfig.default ?? importedConfig;
 
@@ -43,13 +43,16 @@ test("security middleware protects private workspaces while keeping public flows
   for (const path of ["/", "/login", "/register", "/forgot-password", "/book", "/book/meshgin-clinic", "/portal/login", "/portal/forgot-password"]) {
     assert.equal(routeRequiresStaffSession(path), false, `${path} must remain public`);
     assert.equal(routeRequiresPatientSession(path), false, `${path} must remain public`);
+    assert.equal(routeRequiresPlatformSession(path), false, `${path} must remain public`);
   }
-  for (const path of ["/dashboard", "/appointments", "/patients/42", "/availability"]) {
+  for (const path of ["/dashboard", "/appointments", "/patients/42", "/availability", "/team"]) {
     assert.equal(routeRequiresStaffSession(path), true, `${path} must require staff authentication`);
   }
   for (const path of ["/portal", "/portal/calendar", "/portal/appointments"]) {
     assert.equal(routeRequiresPatientSession(path), true, `${path} must require patient authentication`);
   }
+  assert.equal(routeRequiresPlatformSession("/platform/login"), false);
+  for (const path of ["/platform", "/platform/access/1"]) assert.equal(routeRequiresPlatformSession(path), true);
 });
 
 test("global styles respect the operating system reduced-motion preference", async () => {

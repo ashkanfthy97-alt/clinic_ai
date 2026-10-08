@@ -6,7 +6,7 @@ import { cookies } from "next/headers";
 
 import { db } from "@/db";
 import {
-  auditLog, clinicMemberships, clinics, patientAccounts, patientSessions, patients,
+  auditLog, clinicMemberships, clinics, patientAccounts, patientSessions, patients, platformSessions,
   passwordResetChallenges, staffSessions, users,
 } from "@/db/schema";
 import { consumeAuthRateLimit } from "@/lib/auth-rate-limit";
@@ -147,6 +147,7 @@ async function completeReset(actor: PasswordRecoveryActor, form: FormData): Prom
         const [user] = await tx.update(users).set({ passwordHash }).where(and(eq(users.id, challenge.userId), eq(users.isActive, true))).returning({ id: users.id });
         if (!user) return false;
         await tx.update(staffSessions).set({ revokedAt: now }).where(and(eq(staffSessions.userId, user.id), isNull(staffSessions.revokedAt)));
+        await tx.update(platformSessions).set({ revokedAt: now }).where(and(eq(platformSessions.userId, user.id), isNull(platformSessions.revokedAt)));
         await tx.update(passwordResetChallenges).set({ consumedAt: now }).where(and(eq(passwordResetChallenges.actorType, "staff"), eq(passwordResetChallenges.userId, user.id), isNull(passwordResetChallenges.consumedAt)));
         await tx.insert(auditLog).values({ action: "auth.password.reset", entity: "users", entityId: String(user.id), diff: JSON.stringify({ channel: "email" }) });
         return true;

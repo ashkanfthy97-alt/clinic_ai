@@ -29,7 +29,7 @@ export default async function AppLayout({
     redirect("/login");
   }
 
-  const user = { fullName: session.fullName, role: session.role };
+  const user = { fullName: session.fullName, role: session.role, clinicRole: session.clinicRole };
   const assistantVoiceEnabled = Boolean(process.env.OPENAI_API_KEY && process.env.ASSISTANT_OPENAI_MODEL && process.env.ASSISTANT_AZURE_SPEECH_KEY && process.env.ASSISTANT_AZURE_SPEECH_REGION);
   const appointmentOptions = session.role === "receptionist"
     ? await getAppointmentOptions()

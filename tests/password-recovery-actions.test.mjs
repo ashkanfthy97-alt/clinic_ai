@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadModule } from "./auth-module-harness.mjs";
 
-const names = ["auditLog", "clinicMemberships", "clinics", "patientAccounts", "patientSessions", "patients", "passwordResetChallenges", "staffSessions", "users"];
+const names = ["auditLog", "clinicMemberships", "clinics", "patientAccounts", "patientSessions", "patients", "passwordResetChallenges", "platformSessions", "staffSessions", "users"];
 function schema() {
   return Object.fromEntries(names.map((name) => [name, new Proxy({ name }, { get: (target, key) => key === "name" ? target.name : ({ table: target.name, column: key }) })]));
 }
@@ -34,7 +34,7 @@ function setup({ users = [], patientRows = [] } = {}) {
       where() {
         if (table.name === "passwordResetChallenges" && challenge) Object.assign(challenge, values);
         if (table.name === "users" || table.name === "patientAccounts") resetPassword = values.passwordHash;
-        if (table.name === "staffSessions" || table.name === "patientSessions") revoked = true;
+        if (table.name === "staffSessions" || table.name === "patientSessions" || table.name === "platformSessions") revoked = true;
         return builder;
       },
       returning() { return Promise.resolve(table.name === "users" && user ? [{ id: user.id }] : table.name === "patientAccounts" && patientRows.length === 1 ? [{ id: patientRows[0].accountId }] : []); },

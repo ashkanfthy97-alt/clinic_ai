@@ -156,6 +156,20 @@ export const platformAccessGrants = pgTable("platform_access_grants", {
   check("platform_access_grants_purpose_check", sql`length(trim(${table.purpose})) BETWEEN 12 AND 280`),
 ]);
 
+/** Independent Super Admin sessions do not depend on membership in an active clinic. */
+export const platformSessions = pgTable("platform_sessions", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  tokenHash: varchar("token_hash", { length: 64 }).notNull(),
+  passwordFingerprint: varchar("password_fingerprint", { length: 64 }).notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("platform_sessions_token_hash_unique").on(table.tokenHash),
+  index("platform_sessions_user_expiry_idx").on(table.userId, table.expiresAt),
+]);
+
 /** Global identity has no unique phone/email constraint; families can share contact details. */
 export const patientIdentities = pgTable("patient_identities", {
   id: serial("id").primaryKey(),
