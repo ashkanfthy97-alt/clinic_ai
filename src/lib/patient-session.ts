@@ -5,12 +5,12 @@ import { cookies } from "next/headers";
 import { cache } from "react";
 
 import { db } from "@/db";
-import { patientAccounts, patientSessions, patients } from "@/db/schema";
+import { clinics, patientAccounts, patientSessions, patients } from "@/db/schema";
 import { PATIENT_SESSION_COOKIE } from "@/lib/session-cookie";
 import { t } from "@/lib/i18n";
 
 const MAX_AGE = 60 * 60 * 12;
-export type PatientSession = { patientId: number; patientAccountId: number; fullName: string; phone: string; authMethod: "password" | "magic_link" };
+export type PatientSession = { patientId: number; patientAccountId: number; clinicId: number; fullName: string; phone: string; authMethod: "password" | "magic_link" | "phone_otp" };
 type SessionPayload = { token: string; authMethod: PatientSession["authMethod"]; issuedAt: number; expiresAt: number };
 
 function secret() {
@@ -36,7 +36,7 @@ function decode(value: string | undefined, now = Date.now()): SessionPayload | n
   try {
     const parsed = JSON.parse(Buffer.from(body, "base64url").toString()) as SessionPayload;
     if (!/^[A-Za-z0-9_-]{43}$/.test(parsed.token) ||
-      (parsed.authMethod !== "password" && parsed.authMethod !== "magic_link") ||
+      (parsed.authMethod !== "password" && parsed.authMethod !== "magic_link" && parsed.authMethod !== "phone_otp") ||
       !Number.isSafeInteger(parsed.issuedAt) || !Number.isSafeInteger(parsed.expiresAt) ||
       parsed.issuedAt > now || parsed.expiresAt <= now || parsed.expiresAt <= parsed.issuedAt ||
       parsed.expiresAt - parsed.issuedAt > MAX_AGE * 1000) return null;
@@ -46,10 +46,12 @@ function decode(value: string | undefined, now = Date.now()): SessionPayload | n
 
 export async function createPatientSession(session: Pick<PatientSession, "patientId" | "authMethod">) {
   const [account] = await db.select({
-    id: patientAccounts.id, patientId: patients.id, passwordHash: patientAccounts.passwordHash,
+    id: patientAccounts.id, patientId: patients.id, clinicId: patients.clinicId,
+    accountClinicId: patientAccounts.clinicId, clinicStatus: clinics.status, passwordHash: patientAccounts.passwordHash,
   }).from(patientAccounts).innerJoin(patients, eq(patientAccounts.patientId, patients.id))
+    .innerJoin(clinics, eq(clinics.id, patients.clinicId))
     .where(and(eq(patientAccounts.patientId, session.patientId), eq(patients.status, "active"), isNull(patients.deletedAt))).limit(1);
-  if (!account) throw new Error(t.a11y.unauthorized);
+  if (!account || !account.clinicId || account.accountClinicId !== account.clinicId || account.clinicStatus !== "active") throw new Error(t.a11y.unauthorized);
 
   const issuedAt = Date.now();
   const payload: SessionPayload = {
@@ -60,6 +62,7 @@ export async function createPatientSession(session: Pick<PatientSession, "patien
   };
   await db.insert(patientSessions).values({
     patientAccountId: account.id,
+    clinicId: account.clinicId,
     tokenHash: hash(payload.token),
     passwordFingerprint: hash(account.passwordHash ?? ""),
     expiresAt: new Date(payload.expiresAt),
@@ -98,16 +101,20 @@ export const getPatientSession = cache(async (): Promise<PatientSession | null> 
   const [row] = await db.select({
     patientId: patients.id,
     patientAccountId: patientAccounts.id,
+    clinicId: patients.clinicId,
+    accountClinicId: patientAccounts.clinicId,
+    clinicStatus: clinics.status,
     passwordHash: patientAccounts.passwordHash,
     firstName: patients.firstName,
     lastName: patients.lastName,
     phone: patients.phone,
   }).from(patientAccounts)
     .innerJoin(patients, eq(patientAccounts.patientId, patients.id))
+    .innerJoin(clinics, eq(clinics.id, patients.clinicId))
     .where(and(eq(patientAccounts.id, stored.patientAccountId), eq(patients.status, "active"), isNull(patients.deletedAt)))
     .limit(1);
-  if (!row || stored.passwordFingerprint !== hash(row.passwordHash ?? "")) return null;
-  return { patientId: row.patientId, patientAccountId: row.patientAccountId, fullName: `${row.firstName} ${row.lastName}`, phone: row.phone, authMethod: payload.authMethod };
+  if (!row || !stored.clinicId || row.clinicId !== stored.clinicId || row.accountClinicId !== stored.clinicId || row.clinicStatus !== "active" || stored.passwordFingerprint !== hash(row.passwordHash ?? "")) return null;
+  return { patientId: row.patientId, patientAccountId: row.patientAccountId, clinicId: stored.clinicId, fullName: `${row.firstName} ${row.lastName}`, phone: row.phone, authMethod: payload.authMethod };
 });
 
 export async function requirePatientSession(): Promise<PatientSession> {

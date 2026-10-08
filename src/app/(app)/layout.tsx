@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import type { Metadata } from "next";
 
 import { IconRail, MobileTabBar, Sidebar } from "@/components/layout/shell-nav";
 import { AssistantLauncher } from "@/components/assistant/assistant-launcher";
@@ -6,6 +7,8 @@ import { Topbar } from "@/components/layout/topbar";
 import { Toaster } from "@/components/ui/toast";
 import { getAppointmentOptions } from "@/lib/queries/dashboard";
 import { getSession } from "@/lib/session";
+
+export const metadata: Metadata = { robots: { index: false, follow: false } };
 
 /**
  * App shell (DESIGN.md §4.1, IMPLEMENTATION.md Phase 2): sidebar on the

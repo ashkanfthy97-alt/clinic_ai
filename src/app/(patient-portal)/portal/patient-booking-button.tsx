@@ -1,18 +1,23 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useRef } from "react";
 
 import { bookPatientAppointment } from "@/app/actions/patient-booking";
 import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
 
 export function PatientBookingButton({ dentistId, slotStart, label }: { dentistId: number; slotStart: string; label: string }) {
-  const [state, action, pending] = useActionState(bookPatientAppointment, {});
+  const requestId = useRef<string | null>(null);
+  const [state, action, pending] = useActionState(async (previous: {error?:string;success?:string}, form: FormData) => {
+    requestId.current ??= crypto.randomUUID();
+    form.set("requestId", requestId.current);
+    return bookPatientAppointment(previous, form);
+  }, {});
   return (
     <form action={action} className="space-y-1">
       <input type="hidden" name="dentistId" value={dentistId} />
       <input type="hidden" name="slotStart" value={slotStart} />
-      <Button type="submit" variant="secondary" size="sm" disabled={pending} aria-label={`${t.portal.book} ${label}`}>
+      <Button type="submit" variant="secondary" size="sm" disabled={pending || !!state.success} aria-label={`${t.portal.book} ${label}`}>
         <span dir="ltr" className="nums">{label}</span><span>{pending ? t.availability.saving : t.portal.book}</span>
       </Button>
       {state.error ? <span role="alert" className="block text-caption text-danger">{state.error}</span> : null}

@@ -6,7 +6,7 @@ import { db } from "@/db";
 import { appointments, medicalHistories, patients, toothRecords, treatmentRecords, users } from "@/db/schema";
 
 export const getPatientProfile = cache(async (patientId: number) => {
-  await requireSession();
+  const session = await requireSession();
   const [row] = await db
     .select({
       id: patients.id,
@@ -26,14 +26,14 @@ export const getPatientProfile = cache(async (patientId: number) => {
       alerts: medicalHistories.alerts,
     })
     .from(patients)
-    .leftJoin(medicalHistories, eq(patients.id, medicalHistories.patientId))
-    .where(and(eq(patients.id, patientId), isNull(patients.deletedAt)))
+    .leftJoin(medicalHistories, and(eq(patients.id, medicalHistories.patientId), eq(medicalHistories.clinicId, session.clinicId)))
+    .where(and(eq(patients.id, patientId), eq(patients.clinicId, session.clinicId), isNull(patients.deletedAt)))
     .limit(1);
   return row ?? null;
 });
 
 export const getPatientLatestVisits = cache(async (patientId: number) => {
-  await requireSession();
+  const session = await requireSession();
   return db
     .select({
       id: appointments.id,
@@ -44,13 +44,14 @@ export const getPatientLatestVisits = cache(async (patientId: number) => {
     })
     .from(appointments)
     .innerJoin(users, eq(appointments.dentistId, users.id))
-    .where(and(eq(appointments.patientId, patientId), isNull(appointments.deletedAt)))
+    .innerJoin(patients, and(eq(appointments.patientId, patients.id), eq(patients.clinicId, session.clinicId)))
+    .where(and(eq(appointments.patientId, patientId), eq(appointments.clinicId, session.clinicId), isNull(appointments.deletedAt)))
     .orderBy(desc(appointments.startAt))
     .limit(3);
 });
 
 export const getPatientAppointments = cache(async (patientId: number) => {
-  await requireSession();
+  const session = await requireSession();
   return db
     .select({
       id: appointments.id,
@@ -63,12 +64,13 @@ export const getPatientAppointments = cache(async (patientId: number) => {
     })
     .from(appointments)
     .innerJoin(users, eq(appointments.dentistId, users.id))
-    .where(and(eq(appointments.patientId, patientId), isNull(appointments.deletedAt)))
+    .innerJoin(patients, and(eq(appointments.patientId, patients.id), eq(patients.clinicId, session.clinicId)))
+    .where(and(eq(appointments.patientId, patientId), eq(appointments.clinicId, session.clinicId), isNull(appointments.deletedAt)))
     .orderBy(appointments.startAt);
 });
 
 export const getPatientTreatments = cache(async (patientId: number) => {
-  await requireSession();
+  const session = await requireSession();
   return db
     .select({
       id: treatmentRecords.id,
@@ -80,12 +82,13 @@ export const getPatientTreatments = cache(async (patientId: number) => {
     })
     .from(treatmentRecords)
     .innerJoin(users, eq(treatmentRecords.dentistId, users.id))
-    .where(eq(treatmentRecords.patientId, patientId))
+    .innerJoin(patients, and(eq(treatmentRecords.patientId, patients.id), eq(patients.clinicId, session.clinicId)))
+    .where(and(eq(treatmentRecords.patientId, patientId), eq(treatmentRecords.clinicId, session.clinicId)))
     .orderBy(desc(treatmentRecords.performedAt));
 });
 
 export const getPatientDentalChart = cache(async (patientId: number) => {
-  await requireSession();
+  const session = await requireSession();
   const [teeth, treatments] = await Promise.all([
     db
       .select({
@@ -95,7 +98,7 @@ export const getPatientDentalChart = cache(async (patientId: number) => {
         updatedAt: toothRecords.updatedAt,
       })
       .from(toothRecords)
-      .where(eq(toothRecords.patientId, patientId))
+      .where(and(eq(toothRecords.patientId, patientId), eq(toothRecords.clinicId, session.clinicId)))
       .orderBy(toothRecords.fdiNumber),
     db
       .select({
@@ -105,7 +108,7 @@ export const getPatientDentalChart = cache(async (patientId: number) => {
         notes: treatmentRecords.notes,
       })
       .from(treatmentRecords)
-      .where(and(eq(treatmentRecords.patientId, patientId), isNotNull(treatmentRecords.toothRef)))
+      .where(and(eq(treatmentRecords.patientId, patientId), eq(treatmentRecords.clinicId, session.clinicId), isNotNull(treatmentRecords.toothRef)))
       .orderBy(desc(treatmentRecords.performedAt)),
   ]);
   const seen = new Set<number>();
@@ -143,9 +146,9 @@ export function createPatientQueries() {
   return {
     /** List active patients or search by code, name, or phone. */
     search: async (q: string) => {
-      await requireSession();
+      const session = await requireSession();
       const term = q.trim() ? `%${q.trim()}%` : null;
-      const conditions = [isNull(patients.deletedAt)];
+      const conditions = [eq(patients.clinicId, session.clinicId), eq(medicalHistories.clinicId, session.clinicId), isNull(patients.deletedAt)];
       if (term) {
         conditions.push(
           or(

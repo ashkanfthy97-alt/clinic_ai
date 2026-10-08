@@ -1,0 +1,10 @@
+import Link from "next/link";
+import { ButtonLink } from "@/components/ui/button";
+import { publicCopy as c } from "@/lib/i18n";
+export function PublicHeader() {
+ return <header className="border-b border-hairline bg-app"><div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-5 sm:px-8">
+ <Link href="/" className="flex items-center gap-3"><span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-primary text-white"><svg viewBox="0 0 32 32" width="25" height="25" fill="none" aria-hidden="true"><path d="M16 6c-4-3-10-2-10 4 0 6 3 17 6 17 2 0 1-9 4-9s2 9 4 9c3 0 6-11 6-17 0-6-6-7-10-4Z" stroke="currentColor" strokeWidth="2" strokeLinejoin="round"/></svg></span><span><span className="block font-semibold">{c.brand}</span><span className="hidden text-xs text-muted sm:block">{c.tagline}</span></span></Link>
+ <nav aria-label={c.brand} className="hidden items-center gap-7 text-sm text-muted md:flex"><Link href="/#services">{c.services}</Link><Link href="/#about">{c.about}</Link><Link href="/#questions">{c.questions}</Link></nav>
+ <div className="flex items-center gap-2 sm:gap-4"><details className="group relative"><summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-full px-4 text-sm font-medium text-primary hover:bg-primary-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"><span>{c.login}</span><span aria-hidden="true" className="text-xs transition-transform group-open:rotate-180">⌄</span></summary><div className="absolute end-0 top-full z-40 mt-2 w-56 rounded-2xl border border-hairline bg-surface p-2 shadow-lg"><Link href="/login" className="block rounded-xl px-4 py-3 text-sm hover:bg-primary-tint">{c.staff}</Link><Link href="/portal/login" className="block rounded-xl px-4 py-3 text-sm hover:bg-primary-tint">{c.patientEntry}</Link></div></details><ButtonLink href="/book" className="hidden sm:inline-flex">{c.book}<span aria-hidden="true">↖</span></ButtonLink></div>
+ </div></header>;
+}

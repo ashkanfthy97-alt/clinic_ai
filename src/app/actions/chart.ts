@@ -46,14 +46,14 @@ export async function saveToothRecord(
       const [patient] = await tx
         .select({ id: patients.id })
         .from(patients)
-        .where(and(eq(patients.id, patientId), isNull(patients.deletedAt)))
+        .where(and(eq(patients.id, patientId), eq(patients.clinicId, session.clinicId), isNull(patients.deletedAt)))
         .for("update")
         .limit(1);
       if (!patient) return { ok: false as const, error: t.chart.errors.patientNotFound };
 
       const [record] = await tx
         .insert(toothRecords)
-        .values({ patientId, fdiNumber, status, note, updatedAt: new Date() })
+        .values({ clinicId: session.clinicId, patientId, fdiNumber, status, note, updatedAt: new Date() })
         .onConflictDoUpdate({
           target: [toothRecords.patientId, toothRecords.fdiNumber],
           set: { status, note, updatedAt: new Date() },
@@ -62,6 +62,7 @@ export async function saveToothRecord(
 
       await tx.insert(auditLog).values({
         actorId: session.userId,
+        clinicId: session.clinicId,
         action: "tooth-record.upsert",
         entity: "tooth_records",
         entityId: String(record.id),

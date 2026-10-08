@@ -42,11 +42,13 @@ export function createAppointmentQueries() {
   return {
     /** Today's appointments for a dentist, or all dentists for reception. */
     today: async (dentistId?: number, now = new Date()) => {
-      await requireSession();
+      const session = await requireSession();
       const { start, end } = clinicDayRange(now);
       const conditions = [
         gte(appointments.startAt, start),
         lt(appointments.startAt, end),
+        eq(appointments.clinicId, session.clinicId),
+        eq(patients.clinicId, session.clinicId),
         isNull(appointments.deletedAt),
         isNull(patients.deletedAt),
       ];
@@ -63,22 +65,24 @@ export function createAppointmentQueries() {
 
     /** Appointments for a patient, including their history. */
     byPatient: async (patientId: number) => {
-      await requireSession();
+      const session = await requireSession();
       return db
         .select(withRelations)
         .from(appointments)
         .innerJoin(patients, eq(appointments.patientId, patients.id))
         .innerJoin(users, eq(appointments.dentistId, users.id))
-        .where(and(eq(appointments.patientId, patientId), isNull(appointments.deletedAt)))
+        .where(and(eq(appointments.patientId, patientId), eq(appointments.clinicId, session.clinicId), eq(patients.clinicId, session.clinicId), isNull(appointments.deletedAt)))
         .orderBy(appointments.startAt);
     },
 
     /** Week range uses [start, end) to avoid double-counting boundary slots. */
     calendarWeek: async (weekStart: Date, weekEnd: Date, dentistId?: number) => {
-      await requireSession();
+      const session = await requireSession();
       const conditions = [
         gte(appointments.startAt, weekStart),
         lt(appointments.startAt, weekEnd),
+        eq(appointments.clinicId, session.clinicId),
+        eq(patients.clinicId, session.clinicId),
         isNull(appointments.deletedAt),
         isNull(patients.deletedAt),
       ];

@@ -72,36 +72,37 @@ function getTargetId(input: AssistantReadInput): number | undefined {
 
 function safeActor(actor: unknown): actor is AssistantActor {
   if (!isRecord(actor)) return false;
-  if (actor.kind === "staff") return positiveId(actor.userId) && (actor.role === "doctor" || actor.role === "receptionist");
-  return actor.kind === "patient" && positiveId(actor.patientId) && positiveId(actor.patientAccountId);
+  if (actor.kind === "staff") return positiveId(actor.userId) && positiveId(actor.clinicId) && (actor.role === "doctor" || actor.role === "receptionist");
+  return actor.kind === "patient" && positiveId(actor.patientId) && positiveId(actor.patientAccountId) && positiveId(actor.clinicId);
 }
 
 async function defaultRead(request: AssistantReadInput, actor: AssistantActor): Promise<unknown> {
   const [{ db }, schema] = await Promise.all([import("@/db"), import("@/db/schema")]);
-  const { appointments, doctorScheduleSettings, doctorTimeOff, doctorWeeklyAbsences, doctorWorkingDays, medicalHistories, patients, toothRecords, treatmentRecords, users } = schema;
+  const { appointments, clinicMemberships, doctorScheduleSettings, doctorTimeOff, doctorWeeklyAbsences, doctorWorkingDays, medicalHistories, patients, toothRecords, treatmentRecords, users } = schema;
+  const clinicId = actor.clinicId;
   const patientId = request.tool.startsWith("patient.") && actor.kind === "patient"
     ? actor.patientId
     : "patientId" in request.input ? request.input.patientId : undefined;
   const activePatientExists = async (id: number) => (await db.select({ id: patients.id }).from(patients)
-    .where(and(eq(patients.id, id), eq(patients.status, "active"), isNull(patients.deletedAt))).limit(1)).length > 0;
+    .where(and(eq(patients.id, id), eq(patients.clinicId, clinicId), eq(patients.status, "active"), isNull(patients.deletedAt))).limit(1)).length > 0;
 
   switch (request.tool) {
     case "staff.searchPatients": {
       const term = `%${request.input.query.replace(/[\\%_]/g, "\\$&")}%`;
       return db.select({ id: patients.id, code: patients.code, firstName: patients.firstName, lastName: patients.lastName, phone: patients.phone, email: patients.email, status: patients.status, alerts: medicalHistories.alerts })
-        .from(patients).leftJoin(medicalHistories, eq(patients.id, medicalHistories.patientId))
-        .where(and(eq(patients.status, "active"), isNull(patients.deletedAt), or(ilike(patients.code, term), ilike(patients.firstName, term), ilike(patients.lastName, term), ilike(patients.phone, term))!))
+        .from(patients).leftJoin(medicalHistories, and(eq(patients.id, medicalHistories.patientId), eq(medicalHistories.clinicId, clinicId)))
+        .where(and(eq(patients.clinicId, clinicId), eq(patients.status, "active"), isNull(patients.deletedAt), or(ilike(patients.code, term), ilike(patients.firstName, term), ilike(patients.lastName, term), ilike(patients.phone, term))!))
         .orderBy(patients.lastName, patients.firstName).limit(request.input.limit ?? 10);
     }
     case "staff.getPatientRecord": {
       const id = request.input.patientId;
       if (!(await activePatientExists(id))) return null;
       const [profile, history, visits, chart, treatments] = await Promise.all([
-        db.select({ id: patients.id, code: patients.code, firstName: patients.firstName, lastName: patients.lastName, phone: patients.phone, email: patients.email, dateOfBirth: patients.dateOfBirth, gender: patients.gender, address: patients.address, emergencyContactName: patients.emergencyContactName, emergencyContactPhone: patients.emergencyContactPhone, notes: patients.notes, status: patients.status }).from(patients).where(and(eq(patients.id, id), eq(patients.status, "active"), isNull(patients.deletedAt))).limit(1),
-        db.select({ allergies: medicalHistories.allergies, conditions: medicalHistories.conditions, medications: medicalHistories.medications, alerts: medicalHistories.alerts }).from(medicalHistories).where(eq(medicalHistories.patientId, id)).limit(1),
-        db.select({ id: appointments.id, startAt: appointments.startAt, endAt: appointments.endAt, status: appointments.status, reason: appointments.reason, notes: appointments.notes, dentistName: users.fullName }).from(appointments).innerJoin(users, eq(appointments.dentistId, users.id)).where(and(eq(appointments.patientId, id), isNull(appointments.deletedAt))).orderBy(desc(appointments.startAt)).limit(100),
-        db.select({ fdiNumber: toothRecords.fdiNumber, status: toothRecords.status, note: toothRecords.note, updatedAt: toothRecords.updatedAt }).from(toothRecords).where(eq(toothRecords.patientId, id)).orderBy(toothRecords.fdiNumber),
-        db.select({ id: treatmentRecords.id, performedAt: treatmentRecords.performedAt, procedure: treatmentRecords.procedure, notes: treatmentRecords.notes, toothRef: treatmentRecords.toothRef, dentistName: users.fullName }).from(treatmentRecords).innerJoin(users, eq(treatmentRecords.dentistId, users.id)).where(eq(treatmentRecords.patientId, id)).orderBy(desc(treatmentRecords.performedAt)),
+        db.select({ id: patients.id, code: patients.code, firstName: patients.firstName, lastName: patients.lastName, phone: patients.phone, email: patients.email, dateOfBirth: patients.dateOfBirth, gender: patients.gender, address: patients.address, emergencyContactName: patients.emergencyContactName, emergencyContactPhone: patients.emergencyContactPhone, notes: patients.notes, status: patients.status }).from(patients).where(and(eq(patients.id, id), eq(patients.clinicId, clinicId), eq(patients.status, "active"), isNull(patients.deletedAt))).limit(1),
+        db.select({ allergies: medicalHistories.allergies, conditions: medicalHistories.conditions, medications: medicalHistories.medications, alerts: medicalHistories.alerts }).from(medicalHistories).where(and(eq(medicalHistories.patientId, id), eq(medicalHistories.clinicId, clinicId))).limit(1),
+        db.select({ id: appointments.id, startAt: appointments.startAt, endAt: appointments.endAt, status: appointments.status, reason: appointments.reason, notes: appointments.notes, dentistName: users.fullName }).from(appointments).innerJoin(users, eq(appointments.dentistId, users.id)).where(and(eq(appointments.patientId, id), eq(appointments.clinicId, clinicId), isNull(appointments.deletedAt))).orderBy(desc(appointments.startAt)).limit(100),
+        db.select({ fdiNumber: toothRecords.fdiNumber, status: toothRecords.status, note: toothRecords.note, updatedAt: toothRecords.updatedAt }).from(toothRecords).where(and(eq(toothRecords.patientId, id), eq(toothRecords.clinicId, clinicId))).orderBy(toothRecords.fdiNumber),
+        db.select({ id: treatmentRecords.id, performedAt: treatmentRecords.performedAt, procedure: treatmentRecords.procedure, notes: treatmentRecords.notes, toothRef: treatmentRecords.toothRef, dentistName: users.fullName }).from(treatmentRecords).innerJoin(users, eq(treatmentRecords.dentistId, users.id)).where(and(eq(treatmentRecords.patientId, id), eq(treatmentRecords.clinicId, clinicId))).orderBy(desc(treatmentRecords.performedAt)),
       ]);
       return profile[0] ? { profile: profile[0], medicalHistory: history[0] ?? null, appointments: visits, dentalChart: chart, treatments } : null;
     }
@@ -110,12 +111,12 @@ async function defaultRead(request: AssistantReadInput, actor: AssistantActor): 
       if (!patientId || !(await activePatientExists(patientId))) return null;
       const [teeth, treatments] = await Promise.all(request.tool.startsWith("patient.")
         ? [
-            db.select({ fdiNumber: toothRecords.fdiNumber, status: toothRecords.status, updatedAt: toothRecords.updatedAt }).from(toothRecords).where(eq(toothRecords.patientId, patientId)).orderBy(toothRecords.fdiNumber),
-            db.select({ toothRef: treatmentRecords.toothRef, procedure: treatmentRecords.procedure, performedAt: treatmentRecords.performedAt }).from(treatmentRecords).where(eq(treatmentRecords.patientId, patientId)).orderBy(desc(treatmentRecords.performedAt)),
+            db.select({ fdiNumber: toothRecords.fdiNumber, status: toothRecords.status, updatedAt: toothRecords.updatedAt }).from(toothRecords).where(and(eq(toothRecords.patientId, patientId), eq(toothRecords.clinicId, clinicId))).orderBy(toothRecords.fdiNumber),
+            db.select({ toothRef: treatmentRecords.toothRef, procedure: treatmentRecords.procedure, performedAt: treatmentRecords.performedAt }).from(treatmentRecords).where(and(eq(treatmentRecords.patientId, patientId), eq(treatmentRecords.clinicId, clinicId))).orderBy(desc(treatmentRecords.performedAt)),
           ]
         : [
-            db.select({ fdiNumber: toothRecords.fdiNumber, status: toothRecords.status, note: toothRecords.note, updatedAt: toothRecords.updatedAt }).from(toothRecords).where(eq(toothRecords.patientId, patientId)).orderBy(toothRecords.fdiNumber),
-            db.select({ toothRef: treatmentRecords.toothRef, procedure: treatmentRecords.procedure, performedAt: treatmentRecords.performedAt, notes: treatmentRecords.notes }).from(treatmentRecords).where(eq(treatmentRecords.patientId, patientId)).orderBy(desc(treatmentRecords.performedAt)),
+            db.select({ fdiNumber: toothRecords.fdiNumber, status: toothRecords.status, note: toothRecords.note, updatedAt: toothRecords.updatedAt }).from(toothRecords).where(and(eq(toothRecords.patientId, patientId), eq(toothRecords.clinicId, clinicId))).orderBy(toothRecords.fdiNumber),
+            db.select({ toothRef: treatmentRecords.toothRef, procedure: treatmentRecords.procedure, performedAt: treatmentRecords.performedAt, notes: treatmentRecords.notes }).from(treatmentRecords).where(and(eq(treatmentRecords.patientId, patientId), eq(treatmentRecords.clinicId, clinicId))).orderBy(desc(treatmentRecords.performedAt)),
           ]);
       return { teeth, treatments };
     }
@@ -124,27 +125,27 @@ async function defaultRead(request: AssistantReadInput, actor: AssistantActor): 
       if (!patientId || !(await activePatientExists(patientId))) return null;
       return request.tool.startsWith("patient.")
         ? db.select({ performedAt: treatmentRecords.performedAt, procedure: treatmentRecords.procedure, toothRef: treatmentRecords.toothRef, dentistName: users.fullName })
-          .from(treatmentRecords).innerJoin(users, eq(treatmentRecords.dentistId, users.id)).where(eq(treatmentRecords.patientId, patientId!)).orderBy(desc(treatmentRecords.performedAt))
+          .from(treatmentRecords).innerJoin(users, eq(treatmentRecords.dentistId, users.id)).where(and(eq(treatmentRecords.patientId, patientId!), eq(treatmentRecords.clinicId, clinicId))).orderBy(desc(treatmentRecords.performedAt))
         : db.select({ performedAt: treatmentRecords.performedAt, procedure: treatmentRecords.procedure, toothRef: treatmentRecords.toothRef, notes: treatmentRecords.notes, dentistName: users.fullName })
-        .from(treatmentRecords).innerJoin(users, eq(treatmentRecords.dentistId, users.id)).where(eq(treatmentRecords.patientId, patientId)).orderBy(desc(treatmentRecords.performedAt));
+        .from(treatmentRecords).innerJoin(users, eq(treatmentRecords.dentistId, users.id)).where(and(eq(treatmentRecords.patientId, patientId), eq(treatmentRecords.clinicId, clinicId))).orderBy(desc(treatmentRecords.performedAt));
     case "staff.getDailyReport":
       {
       const { start, end } = clinicDayRange(new Date());
       return db.select({ id: appointments.id, startAt: appointments.startAt, endAt: appointments.endAt, status: appointments.status, reason: appointments.reason, patient: { id: patients.id, firstName: patients.firstName, lastName: patients.lastName, phone: patients.phone }, dentist: { id: users.id, fullName: users.fullName } })
         .from(appointments).innerJoin(patients, eq(appointments.patientId, patients.id)).innerJoin(users, eq(appointments.dentistId, users.id))
-        .where(and(gte(appointments.startAt, start), lt(appointments.startAt, end), eq(patients.status, "active"), isNull(patients.deletedAt), isNull(appointments.deletedAt)))
+        .where(and(eq(appointments.clinicId, clinicId), eq(patients.clinicId, clinicId), gte(appointments.startAt, start), lt(appointments.startAt, end), eq(patients.status, "active"), isNull(patients.deletedAt), isNull(appointments.deletedAt)))
         .orderBy(appointments.startAt);
       }
     case "staff.getSchedule": {
-      const ids = request.input.doctorId ? [request.input.doctorId] : (await db.select({ id: users.id }).from(users).where(and(eq(users.role, "doctor"), eq(users.isActive, true)))).map(({ id }) => id);
+      const ids = request.input.doctorId ? [request.input.doctorId] : (await db.select({ id: users.id }).from(users).innerJoin(clinicMemberships, and(eq(clinicMemberships.userId, users.id), eq(clinicMemberships.clinicId, clinicId), eq(clinicMemberships.status, "active"))).where(and(eq(users.role, "doctor"), eq(users.isActive, true)))).map(({ id }) => id);
       return Promise.all(ids.map(async (id) => {
-        const [doctor] = await db.select({ id: users.id, fullName: users.fullName }).from(users).where(and(eq(users.id, id), eq(users.role, "doctor"), eq(users.isActive, true))).limit(1);
+        const [doctor] = await db.select({ id: users.id, fullName: users.fullName }).from(users).innerJoin(clinicMemberships, and(eq(clinicMemberships.userId, users.id), eq(clinicMemberships.clinicId, clinicId), eq(clinicMemberships.status, "active"))).where(and(eq(users.id, id), eq(users.role, "doctor"), eq(users.isActive, true))).limit(1);
         if (!doctor) return null;
         const [settings, workingDays, weeklyAbsences, timeOff] = await Promise.all([
-          db.select({ slotDurationMinutes: doctorScheduleSettings.slotDurationMinutes, defaultStartTime: doctorScheduleSettings.defaultStartTime }).from(doctorScheduleSettings).where(eq(doctorScheduleSettings.doctorId, id)).limit(1),
-          db.select({ dayOfWeek: doctorWorkingDays.dayOfWeek, startTime: doctorWorkingDays.startTime, endTime: doctorWorkingDays.endTime }).from(doctorWorkingDays).where(eq(doctorWorkingDays.doctorId, id)).orderBy(doctorWorkingDays.dayOfWeek),
-          db.select({ dayOfWeek: doctorWeeklyAbsences.dayOfWeek, startTime: doctorWeeklyAbsences.startTime, endTime: doctorWeeklyAbsences.endTime }).from(doctorWeeklyAbsences).where(eq(doctorWeeklyAbsences.doctorId, id)).orderBy(doctorWeeklyAbsences.dayOfWeek),
-          db.select({ startsAt: doctorTimeOff.startsAt, endsAt: doctorTimeOff.endsAt, reason: doctorTimeOff.reason }).from(doctorTimeOff).where(eq(doctorTimeOff.doctorId, id)).orderBy(doctorTimeOff.startsAt),
+          db.select({ slotDurationMinutes: doctorScheduleSettings.slotDurationMinutes, defaultStartTime: doctorScheduleSettings.defaultStartTime }).from(doctorScheduleSettings).where(and(eq(doctorScheduleSettings.doctorId, id), eq(doctorScheduleSettings.clinicId, clinicId))).limit(1),
+          db.select({ dayOfWeek: doctorWorkingDays.dayOfWeek, startTime: doctorWorkingDays.startTime, endTime: doctorWorkingDays.endTime }).from(doctorWorkingDays).where(and(eq(doctorWorkingDays.doctorId, id), eq(doctorWorkingDays.clinicId, clinicId))).orderBy(doctorWorkingDays.dayOfWeek),
+          db.select({ dayOfWeek: doctorWeeklyAbsences.dayOfWeek, startTime: doctorWeeklyAbsences.startTime, endTime: doctorWeeklyAbsences.endTime }).from(doctorWeeklyAbsences).where(and(eq(doctorWeeklyAbsences.doctorId, id), eq(doctorWeeklyAbsences.clinicId, clinicId))).orderBy(doctorWeeklyAbsences.dayOfWeek),
+          db.select({ startsAt: doctorTimeOff.startsAt, endsAt: doctorTimeOff.endsAt, reason: doctorTimeOff.reason }).from(doctorTimeOff).where(and(eq(doctorTimeOff.doctorId, id), eq(doctorTimeOff.clinicId, clinicId))).orderBy(doctorTimeOff.startsAt),
         ]);
         return { doctor, settings: settings[0] ?? { slotDurationMinutes: 90, defaultStartTime: "10:00" }, workingDays, weeklyAbsences, timeOff };
       }));
@@ -155,8 +156,8 @@ async function defaultRead(request: AssistantReadInput, actor: AssistantActor): 
       const from = new Date(request.input.from);
       const to = new Date(request.input.to);
       const selectedIds = request.input.doctorId ? [request.input.doctorId]
-        : (await db.select({ id: users.id }).from(users).where(and(eq(users.role, "doctor"), eq(users.isActive, true)))).map(({ id }) => id);
-      return Promise.all(selectedIds.map(async (doctorId) => ({ doctorId, slots: await getAvailableSlotsForDoctor(doctorId, from, to) })));
+        : (await db.select({ id: users.id }).from(users).innerJoin(clinicMemberships, and(eq(clinicMemberships.userId, users.id), eq(clinicMemberships.clinicId, clinicId), eq(clinicMemberships.status, "active"))).where(and(eq(users.role, "doctor"), eq(users.isActive, true)))).map(({ id }) => id);
+      return Promise.all(selectedIds.map(async (doctorId) => ({ doctorId, slots: await getAvailableSlotsForDoctor(doctorId, from, to, clinicId) })));
     }
   }
 }

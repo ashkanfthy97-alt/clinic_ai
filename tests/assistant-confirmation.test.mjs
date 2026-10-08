@@ -12,7 +12,7 @@ function createMemoryRepository() {
     },
     async consume(where, consumedAt) {
       const row = rows.get(where.tokenHash);
-      if (!row || row.consumedAt || row.expiresAt <= where.now || row.actorType !== where.actorType ||
+      if (!row || row.consumedAt || row.expiresAt <= where.now || row.clinicId !== where.clinicId || row.actorType !== where.actorType ||
         row.actorId !== where.actorId || row.patientAccountId !== where.patientAccountId || row.role !== where.role ||
         row.tool !== where.tool || row.payloadHash !== where.payloadHash) return false;
       row.consumedAt = consumedAt;
@@ -20,7 +20,7 @@ function createMemoryRepository() {
     },
     async cancel(where, consumedAt) {
       const row = rows.get(where.tokenHash);
-      if (!row || row.consumedAt || row.expiresAt <= where.now || row.actorType !== where.actorType ||
+      if (!row || row.consumedAt || row.expiresAt <= where.now || row.clinicId !== where.clinicId || row.actorType !== where.actorType ||
         row.actorId !== where.actorId || row.patientAccountId !== where.patientAccountId || row.role !== where.role) return false;
       row.consumedAt = consumedAt;
       return true;
@@ -28,7 +28,7 @@ function createMemoryRepository() {
   };
 }
 
-const staff = { kind: "staff", userId: 3, role: "receptionist" };
+const staff = { kind: "staff", userId: 3, clinicId: 5, role: "receptionist" };
 const proposal = { patientId: 42, changes: { notes: "ترمیم دندان ۱۱" } };
 
 test("confirmation is bound to actor, role, tool, and canonical payload, and can be used once", async () => {
@@ -47,6 +47,7 @@ test("altered payloads, other actors, wrong roles, and wrong tools cannot consum
   const created = await service.create(staff, "receptionist", "staff.updatePatientNote", proposal);
   assert.equal(await service.consume(staff, created.confirmationId, "staff.updatePatientNote", { ...proposal, patientId: 43 }), false);
   assert.equal(await service.consume({ ...staff, userId: 4 }, created.confirmationId, "staff.updatePatientNote", proposal), false);
+  assert.equal(await service.consume({ ...staff, clinicId: 6 }, created.confirmationId, "staff.updatePatientNote", proposal), false);
   assert.equal(await service.consume(staff, created.confirmationId, "staff.updateMedicalHistory", proposal), false);
   assert.equal(await service.consume(staff, created.confirmationId, "staff.updatePatientNote", proposal), true);
 });

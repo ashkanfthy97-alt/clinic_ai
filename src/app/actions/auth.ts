@@ -8,7 +8,7 @@ import { users } from "@/db/schema";
 import { t } from "@/lib/i18n";
 import { consumeAuthRateLimit } from "@/lib/auth-rate-limit";
 import { verifyPassword } from "@/lib/password";
-import { createSession, destroySession, type Session } from "@/lib/session";
+import { createSession, destroySession } from "@/lib/session";
 
 // Public dummy digest equalizes expensive verification for unknown/inactive accounts; it is never an account credential.
 const DUMMY_PASSWORD_HASH = `scrypt:${"00".repeat(16)}:${"00".repeat(64)}`;
@@ -60,13 +60,7 @@ export async function login(
     // lastLoginAt is informational; ignore failures.
   }
 
-  const session: Session = {
-    userId: user.id,
-    email: user.email,
-    fullName: user.fullName,
-    role: user.role,
-  };
-  await createSession(session);
+  await createSession({ userId: user.id });
   redirect(safeFrom(String(formData.get("redirectTo") ?? "")) ?? "/dashboard");
 }
 

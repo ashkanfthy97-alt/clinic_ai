@@ -9,12 +9,14 @@ import { getCalendarDentists } from "@/lib/queries/dashboard";
 import { getPatientBusySlotsForDoctor } from "@/lib/queries/patient-portal";
 import { t } from "@/lib/i18n";
 import { PatientBookingButton } from "../patient-booking-button";
+import { requirePatientSession } from "@/lib/patient-session";
 
 export const metadata: Metadata = { title: t.portal.calendar };
 type SearchParams = Promise<{ week?: string | string[]; dentist?: string | string[] }>;
 
 export default async function PatientCalendarPage({ searchParams }: { searchParams: SearchParams }) {
   const params = await searchParams;
+  const patientSession = await requirePatientSession();
   const requestedWeek = first(params.week);
   const requestedDate = requestedWeek && /^\d{4}-\d{2}-\d{2}$/.test(requestedWeek) ? parseClinicDateTimeLocal(`${requestedWeek}T12:00`) : null;
   const { start, end } = clinicWeekRange(requestedDate ?? new Date());
@@ -25,7 +27,7 @@ export default async function PatientCalendarPage({ searchParams }: { searchPara
   const dentists = selectedDentist ? [selectedDentist] : allDentists;
   const calendars = await Promise.all(dentists.map(async (dentist) => {
     const [available, reserved] = await Promise.all([
-      getAvailableSlotsForDoctor(dentist.id, start, end),
+      getAvailableSlotsForDoctor(dentist.id, start, end, patientSession.clinicId),
       getPatientBusySlotsForDoctor(dentist.id, start, end),
     ]);
     return { dentist, available, reserved };

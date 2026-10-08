@@ -23,20 +23,20 @@ function makeHarness() {
 test("patient read derives its patient id from the authenticated actor", async () => {
   const harness = makeHarness();
   const result = await harness.executor(
-    { actor: { kind: "patient", patientId: 42, patientAccountId: 7 } },
+    { actor: { kind: "patient", patientId: 42, patientAccountId: 7, clinicId: 5 } },
     "patient.getDentalChart",
     {},
   );
   assert.equal(result.ok, true);
   assert.deepEqual(harness.reads[0], {
     tool: { tool: "patient.getDentalChart", input: {} },
-    args: { kind: "patient", patientId: 42, patientAccountId: 7 },
+    args: { kind: "patient", patientId: 42, patientAccountId: 7, clinicId: 5 },
   });
 });
 
 test("patient-supplied patient ids and staff-only reads are rejected and audited", async () => {
   const harness = makeHarness();
-  const actor = { kind: "patient", patientId: 42, patientAccountId: 7 };
+  const actor = { kind: "patient", patientId: 42, patientAccountId: 7, clinicId: 5 };
   assert.deepEqual(await harness.executor({ actor }, "patient.getDentalChart", { patientId: 43 }), { ok: false, code: "invalid_input" });
   assert.deepEqual(await harness.executor({ actor }, "staff.getPatientRecord", { patientId: 43 }), { ok: false, code: "forbidden" });
   assert.equal(harness.reads.length, 0);
@@ -46,7 +46,7 @@ test("patient-supplied patient ids and staff-only reads are rejected and audited
 test("staff can request a clinical record by patient id", async () => {
   const harness = makeHarness();
   const result = await harness.executor(
-    { actor: { kind: "staff", userId: 3, role: "receptionist" } },
+    { actor: { kind: "staff", userId: 3, clinicId: 5, role: "receptionist" } },
     "staff.getPatientRecord",
     { patientId: 42 },
   );
@@ -57,7 +57,7 @@ test("staff can request a clinical record by patient id", async () => {
 test("sensitive credential fields are removed from tool results and audit events contain no read values", async () => {
   const harness = makeHarness();
   const result = await harness.executor(
-    { actor: { kind: "patient", patientId: 42, patientAccountId: 7 } },
+    { actor: { kind: "patient", patientId: 42, patientAccountId: 7, clinicId: 5 } },
     "patient.getDentalChart",
     {},
   );
@@ -72,7 +72,7 @@ test("sensitive credential fields are removed from tool results and audit events
 test("invalid search inputs are rejected before querying", async () => {
   const harness = makeHarness();
   const result = await harness.executor(
-    { actor: { kind: "staff", userId: 3, role: "doctor" } },
+    { actor: { kind: "staff", userId: 3, clinicId: 5, role: "doctor" } },
     "staff.searchPatients",
     { query: "x", limit: 1000, includeInactive: true },
   );

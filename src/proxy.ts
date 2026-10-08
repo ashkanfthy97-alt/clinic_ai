@@ -1,6 +1,18 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { PATIENT_SESSION_COOKIE, SESSION_COOKIE } from "@/lib/session-cookie";
+import { buildContentSecurityPolicy, routeRequiresPatientSession, routeRequiresStaffSession } from "@/lib/security-policy";
+
+function nextWithContentSecurityPolicy(request: NextRequest) {
+  const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
+  const policy = buildContentSecurityPolicy(nonce, process.env.NODE_ENV === "development");
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set("x-nonce", nonce);
+  requestHeaders.set("Content-Security-Policy", policy);
+  const response = NextResponse.next({ request: { headers: requestHeaders } });
+  response.headers.set("Content-Security-Policy", policy);
+  return response;
+}
 
 /**
  * Route guard (IMPLEMENTATION.md §3): cookieless users are bounced to
@@ -12,31 +24,35 @@ import { PATIENT_SESSION_COOKIE, SESSION_COOKIE } from "@/lib/session-cookie";
  * back to /login?from=… would loop forever.
  */
 export function proxy(request: NextRequest) {
-  if (request.nextUrl.pathname === "/portal" || request.nextUrl.pathname.startsWith("/portal/")) {
-    const path = request.nextUrl.pathname;
-    if (path === "/portal/login" || path === "/portal/access" || path === "/portal/activate") {
-      return NextResponse.next();
-    }
+  const path = request.nextUrl.pathname;
+  if (routeRequiresPatientSession(path)) {
     if (!request.cookies.has(PATIENT_SESSION_COOKIE)) {
       const loginUrl = new URL("/portal/login", request.url);
       if (path !== "/portal") loginUrl.searchParams.set("from", path + request.nextUrl.search);
       return NextResponse.redirect(loginUrl);
     }
-    return NextResponse.next();
+    return nextWithContentSecurityPolicy(request);
   }
 
-  if (!request.cookies.has(SESSION_COOKIE)) {
+  if (routeRequiresStaffSession(path) && !request.cookies.has(SESSION_COOKIE)) {
     const loginUrl = new URL("/login", request.url);
-    const { pathname, search } = request.nextUrl;
+    const { search } = request.nextUrl;
+    const pathname = path;
     if (pathname !== "/") {
       loginUrl.searchParams.set("from", pathname + search);
     }
     return NextResponse.redirect(loginUrl);
   }
 
-  return NextResponse.next();
+  return nextWithContentSecurityPolicy(request);
 }
 
 export const config = {
-  matcher: ["/dashboard/:path*", "/appointments/:path*", "/patients/:path*", "/availability/:path*", "/portal", "/portal/:path*"],
+  matcher: [{
+    source: "/((?!api|_next/static|_next/image|favicon.ico|.*\\..*).*)",
+    missing: [
+      { type: "header", key: "next-router-prefetch" },
+      { type: "header", key: "purpose", value: "prefetch" },
+    ],
+  }],
 };

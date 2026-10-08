@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { logoutPatient } from "@/app/actions/patient-auth";
@@ -6,6 +7,8 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { AssistantLauncher } from "@/components/assistant/assistant-launcher";
 import { getPatientSession } from "@/lib/patient-session";
 import { t } from "@/lib/i18n";
+
+export const metadata: Metadata = { robots: { index: false, follow: false } };
 
 export default async function PatientPortalLayout({ children }: { children: React.ReactNode }) {
   const session = await getPatientSession();

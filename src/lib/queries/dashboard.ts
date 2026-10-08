@@ -17,6 +17,7 @@ import { db } from "@/db";
 import {
   appointments,
   auditLog,
+  clinicMemberships,
   medicalHistories,
   patients,
   treatmentRecords,
@@ -35,7 +36,7 @@ export type AppointmentOptions = {
 
 /** Shared between the app shell's booking button and the receptionist dashboard. */
 export const getAppointmentOptions = cache(async (): Promise<AppointmentOptions> => {
-  await requireSession();
+  const session = await requireSession();
   const now = new Date();
   const [patientOptions, dentistOptions] = await Promise.all([
     db
@@ -46,12 +47,13 @@ export const getAppointmentOptions = cache(async (): Promise<AppointmentOptions>
         code: patients.code,
       })
       .from(patients)
-      .where(and(eq(patients.status, "active"), isNull(patients.deletedAt)))
+      .where(and(eq(patients.clinicId, session.clinicId), eq(patients.status, "active"), isNull(patients.deletedAt)))
       .orderBy(patients.lastName, patients.firstName)
       .limit(500),
     db
       .select({ id: users.id, fullName: users.fullName, calendarColor: users.calendarColor })
       .from(users)
+      .innerJoin(clinicMemberships, and(eq(clinicMemberships.userId, users.id), eq(clinicMemberships.clinicId, session.clinicId), eq(clinicMemberships.status, "active")))
       .where(and(eq(users.role, "doctor"), eq(users.isActive, true)))
       .orderBy(users.fullName),
   ]);
@@ -61,17 +63,21 @@ export const getAppointmentOptions = cache(async (): Promise<AppointmentOptions>
 
 /** Minimal active dentist list for receptionist calendar filtering. */
 export const getCalendarDentists = cache(async () => {
-  if (!await getSession() && !await getPatientSession()) throw new Error(t.a11y.unauthorized);
+  const staff = await getSession();
+  const patient = staff ? null : await getPatientSession();
+  if (!staff && !patient) throw new Error(t.a11y.unauthorized);
+  const clinicId = staff?.clinicId ?? patient!.clinicId;
   return db
     .select({ id: users.id, fullName: users.fullName, calendarColor: users.calendarColor })
     .from(users)
+    .innerJoin(clinicMemberships, and(eq(clinicMemberships.userId, users.id), eq(clinicMemberships.clinicId, clinicId), eq(clinicMemberships.status, "active")))
     .where(and(eq(users.role, "doctor"), eq(users.isActive, true)))
     .orderBy(users.fullName);
 });
 
 /** All receptionist dashboard data, with one appointment read for the day and look-ahead. */
 export async function getReceptionistDashboardData(now = new Date()) {
-  await requireSession();
+  const session = await requireSession();
   const { start: dayStart, end: dayEnd } = clinicDayRange(now);
   const lookAheadEnd = new Date(dayEnd.getTime() + 30 * 24 * 60 * 60 * 1000);
 
@@ -106,6 +112,8 @@ export async function getReceptionistDashboardData(now = new Date()) {
         and(
           gte(appointments.startAt, dayStart),
           lt(appointments.startAt, lookAheadEnd),
+          eq(appointments.clinicId, session.clinicId),
+          eq(patients.clinicId, session.clinicId),
           isNull(appointments.deletedAt),
           isNull(patients.deletedAt),
         ),
@@ -122,6 +130,7 @@ export async function getReceptionistDashboardData(now = new Date()) {
         .where(
           and(
             eq(auditLog.entity, "appointments"),
+            eq(auditLog.clinicId, session.clinicId),
             eq(auditLog.action, "appointment.check-in"),
             inArray(auditLog.entityId, appointmentIds),
           ),
@@ -154,7 +163,7 @@ export async function getReceptionistDashboardData(now = new Date()) {
 
 /** Doctor-specific schedule, medical alerts, and recent treatment records. */
 export async function getDoctorDashboardData(dentistId: number, now = new Date()) {
-  await requireSession();
+  const session = await requireSession();
   const { start: dayStart, end: dayEnd } = clinicDayRange(now);
   const appointments = createAppointmentQueries();
 
@@ -176,6 +185,8 @@ export async function getDoctorDashboardData(dentistId: number, now = new Date()
       .where(
         and(
           eq(treatmentRecords.dentistId, dentistId),
+          eq(treatmentRecords.clinicId, session.clinicId),
+          eq(patients.clinicId, session.clinicId),
           isNull(patients.deletedAt),
         ),
       )
@@ -203,6 +214,8 @@ export async function getDoctorDashboardData(dentistId: number, now = new Date()
         .where(
           and(
             inArray(patients.id, patientIds),
+            eq(patients.clinicId, session.clinicId),
+            eq(medicalHistories.clinicId, session.clinicId),
             isNull(patients.deletedAt),
             isNotNull(medicalHistories.alerts),
           ),

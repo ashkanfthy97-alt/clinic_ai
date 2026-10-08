@@ -29,7 +29,7 @@ export async function listAvailableSlots(dentistIdValue: number, dateValue: stri
   const start = parseClinicDateTimeLocal(`${dateValue}T00:00`);
   if (!start) return { ok: false, error: t.appointment.errors.invalid };
   const { start: dayStart, end: dayEnd } = clinicDayRange(start);
-  const slots = await getAvailableSlotsForDoctor(dentistId, dayStart, dayEnd);
+  const slots = await getAvailableSlotsForDoctor(dentistId, dayStart, dayEnd, session.clinicId);
   return { ok: true, slots: slots.map((slot) => ({
     startAt: toClinicDateTimeLocal(slot.startAt),
     endAt: toClinicDateTimeLocal(slot.endAt),
@@ -62,26 +62,26 @@ export async function saveDoctorSchedule(_previous: AvailabilityActionState, for
 
       const current = await tx.select({ startAt: appointments.startAt, endAt: appointments.endAt })
         .from(appointments)
-        .where(and(eq(appointments.dentistId, doctor.id), inArray(appointments.status, ["scheduled", "confirmed"]),
+        .where(and(eq(appointments.dentistId, doctor.id), eq(appointments.clinicId, session.clinicId), inArray(appointments.status, ["scheduled", "confirmed"]),
           isNull(appointments.deletedAt), gt(appointments.endAt, new Date())));
       const validation = validateDoctorSchedule({ ...input, activeAppointments: current });
       if (!validation.ok) return validation.error === "time_off_conflict" ? "conflict" as const : "invalid" as const;
 
       const now = new Date();
-      await tx.insert(doctorScheduleSettings).values({ doctorId: doctor.id, defaultStartTime: "10:00", slotDurationMinutes: validation.schedule.slotDurationMinutes, updatedAt: now })
-        .onConflictDoUpdate({ target: doctorScheduleSettings.doctorId, set: { slotDurationMinutes: validation.schedule.slotDurationMinutes, updatedAt: now } });
-      await tx.delete(doctorWorkingDays).where(eq(doctorWorkingDays.doctorId, doctor.id));
-      await tx.delete(doctorWeeklyAbsences).where(eq(doctorWeeklyAbsences.doctorId, doctor.id));
-      await tx.delete(doctorTimeOff).where(eq(doctorTimeOff.doctorId, doctor.id));
+      await tx.insert(doctorScheduleSettings).values({ clinicId: session.clinicId, doctorId: doctor.id, defaultStartTime: "10:00", slotDurationMinutes: validation.schedule.slotDurationMinutes, updatedAt: now })
+        .onConflictDoUpdate({ target: [doctorScheduleSettings.doctorId, doctorScheduleSettings.clinicId], set: { slotDurationMinutes: validation.schedule.slotDurationMinutes, updatedAt: now } });
+      await tx.delete(doctorWorkingDays).where(and(eq(doctorWorkingDays.doctorId, doctor.id), eq(doctorWorkingDays.clinicId, session.clinicId)));
+      await tx.delete(doctorWeeklyAbsences).where(and(eq(doctorWeeklyAbsences.doctorId, doctor.id), eq(doctorWeeklyAbsences.clinicId, session.clinicId)));
+      await tx.delete(doctorTimeOff).where(and(eq(doctorTimeOff.doctorId, doctor.id), eq(doctorTimeOff.clinicId, session.clinicId)));
       if (validation.schedule.workingDays.length) {
-        await tx.insert(doctorWorkingDays).values(validation.schedule.workingDays.map((day) => ({ doctorId: doctor.id, ...day })));
+        await tx.insert(doctorWorkingDays).values(validation.schedule.workingDays.map((day) => ({ clinicId: session.clinicId, doctorId: doctor.id, ...day })));
       }
       if (validation.schedule.weeklyAbsences.length) {
-        await tx.insert(doctorWeeklyAbsences).values(validation.schedule.weeklyAbsences.map((absence) => ({ doctorId: doctor.id, ...absence })));
+        await tx.insert(doctorWeeklyAbsences).values(validation.schedule.weeklyAbsences.map((absence) => ({ clinicId: session.clinicId, doctorId: doctor.id, ...absence })));
       }
       if (validation.schedule.timeOff.length) {
         await tx.insert(doctorTimeOff).values(validation.schedule.timeOff.map((period) => ({
-          doctorId: doctor.id, startsAt: new Date(period.startsAt), endsAt: new Date(period.endsAt),
+          clinicId: session.clinicId, doctorId: doctor.id, startsAt: new Date(period.startsAt), endsAt: new Date(period.endsAt),
         })));
       }
       return "saved" as const;

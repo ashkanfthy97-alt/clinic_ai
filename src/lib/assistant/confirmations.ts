@@ -13,6 +13,7 @@ const WRITE_TOOLS = new Set<AssistantWriteToolName>([
 ]);
 
 type ConfirmationIdentity = {
+  clinicId: number;
   actorType: "staff" | "patient";
   actorId: number;
   patientAccountId: number | null;
@@ -41,12 +42,13 @@ type ConfirmationRepository = {
 };
 
 function identityFor(actor: AssistantActor, role: AssistantRole): ConfirmationIdentity | null {
+  if (!Number.isSafeInteger(actor.clinicId) || actor.clinicId < 1) return null;
   if (actor.kind === "staff") {
     if (role !== actor.role || (role !== "doctor" && role !== "receptionist")) return null;
-    return { actorType: "staff", actorId: actor.userId, patientAccountId: null, role };
+    return { clinicId: actor.clinicId, actorType: "staff", actorId: actor.userId, patientAccountId: null, role };
   }
   if (role !== "patient") return null;
-  return { actorType: "patient", actorId: actor.patientId, patientAccountId: actor.patientAccountId, role };
+  return { clinicId: actor.clinicId, actorType: "patient", actorId: actor.patientId, patientAccountId: actor.patientAccountId, role };
 }
 
 function canonicalJson(value: unknown, depth = 0): string {
@@ -133,6 +135,7 @@ export function createAssistantConfirmationRepository(executor: typeof import("@
       const assistantActionConfirmations = await getTable();
       const rows = await executor.update(assistantActionConfirmations).set({ consumedAt }).where(and(
         eq(assistantActionConfirmations.tokenHash, match.tokenHash),
+        eq(assistantActionConfirmations.clinicId, match.clinicId),
         eq(assistantActionConfirmations.actorType, match.actorType),
         eq(assistantActionConfirmations.actorId, match.actorId),
         match.patientAccountId === null ? isNull(assistantActionConfirmations.patientAccountId) : eq(assistantActionConfirmations.patientAccountId, match.patientAccountId),
@@ -148,6 +151,7 @@ export function createAssistantConfirmationRepository(executor: typeof import("@
       const assistantActionConfirmations = await getTable();
       const rows = await executor.update(assistantActionConfirmations).set({ consumedAt }).where(and(
         eq(assistantActionConfirmations.tokenHash, match.tokenHash),
+        eq(assistantActionConfirmations.clinicId, match.clinicId),
         eq(assistantActionConfirmations.actorType, match.actorType),
         eq(assistantActionConfirmations.actorId, match.actorId),
         match.patientAccountId === null ? isNull(assistantActionConfirmations.patientAccountId) : eq(assistantActionConfirmations.patientAccountId, match.patientAccountId),

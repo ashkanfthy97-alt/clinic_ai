@@ -1,10 +1,10 @@
 import type { UserRole } from "@/lib/status";
 
-export type AssistantRole = UserRole | "patient";
+export type AssistantRole = UserRole | "patient" | "guest";
 
 export type AssistantActor =
-  | { kind: "staff"; userId: number; role: "doctor" | "receptionist" }
-  | { kind: "patient"; patientId: number; patientAccountId: number };
+  | { kind: "staff"; userId: number; clinicId: number; role: "doctor" | "receptionist" }
+  | { kind: "patient"; patientId: number; patientAccountId: number; clinicId: number; bookingDevice?: string };
 
 export type AssistantToolName =
   | "staff.getDailyReport"
@@ -28,7 +28,8 @@ export type AssistantToolName =
   | "patient.getTreatmentProgress"
   | "patient.getDentalChart"
   | "patient.findAvailableSlots"
-  | "patient.bookAppointment";
+  | "patient.bookAppointment"
+  | "guest.proposeBooking";
 
 export type AssistantWriteToolName = Extract<
   AssistantToolName,
@@ -78,6 +79,7 @@ const toolsByRole: Record<AssistantRole, readonly AssistantToolName[]> = {
   doctor: staffTools,
   receptionist: staffTools,
   patient: patientTools,
+  guest: [],
 };
 
 export function getAssistantToolsForRole(role: AssistantRole): readonly AssistantToolName[] {

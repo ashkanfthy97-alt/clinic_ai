@@ -7,7 +7,7 @@ type Config = { requests: number; windowMs: number; globalConcurrency: number; a
 type Rejected = { ok: false; code: "rate_limited" | "provider_busy" | "duplicate_request" | "limits_unavailable" | "request_cancelled" };
 type Admission = { actorKey: string; operationKey: string; payloadKey: string; leaseId: string; now: Date };
 type Repository = { acquire(input: Admission, config: Config): Promise<{ ok: true; leaseId: string } | Rejected>; release(leaseId: string): Promise<void> };
-type Input = { actor: AssistantActor; operation: string; requestId?: string; payload: string | ArrayBuffer; signal?: AbortSignal };
+type Input = { actor: AssistantActor | {kind:"guest";deviceId:string}; operation: string; requestId?: string; payload: string | ArrayBuffer; signal?: AbortSignal };
 type Lease = { ok: true; signal: AbortSignal; cancel(): void; release(): Promise<void> };
 
 export function providerLimitConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -31,7 +31,7 @@ export function createProviderLimiter(repository: Repository, config: Config, cl
   return {
     async acquire(input: Input): Promise<Lease | Rejected> {
       if (input.signal?.aborted) return { ok: false, code: "request_cancelled" };
-      const actorKey = hash(input.actor.kind === "staff" ? `staff:${input.actor.userId}` : `patient:${input.actor.patientAccountId}`);
+      const actorKey = hash(input.actor.kind === "guest" ? `guest:${input.actor.deviceId}` : input.actor.kind === "staff" ? `staff:${input.actor.userId}` : `patient:${input.actor.patientAccountId}`);
       const payloadKey = hash(`${input.operation}:${hash(input.payload)}`);
       const operationKey = input.requestId ? hash(`${input.operation}:${input.requestId}`) : payloadKey;
       let admitted;

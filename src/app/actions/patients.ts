@@ -69,6 +69,7 @@ export async function createPatient(formData: FormData): Promise<PatientActionRe
     const created = await db.transaction(async (tx) => {
       // Reserve the serial ID first, then derive a stable PAT-XXXX code from it.
       const [reserved] = await tx.insert(patients).values({
+        clinicId: session.clinicId,
         code: `TMP-${randomUUID()}`,
         firstName,
         lastName,
@@ -86,12 +87,14 @@ export async function createPatient(formData: FormData): Promise<PatientActionRe
 
       if (alerts) {
         await tx.insert(medicalHistories).values({
+          clinicId: session.clinicId,
           patientId: reserved.id,
           alerts: alerts || null,
         });
       }
       await tx.insert(auditLog).values({
         actorId: session.userId,
+        clinicId: session.clinicId,
         action: "patient.create",
         entity: "patients",
         entityId: String(reserved.id),
@@ -125,12 +128,13 @@ export async function updatePatientNotes(patientId: number, formData: FormData):
       const [row] = await tx
         .update(patients)
         .set({ notes: notes || null })
-        .where(and(eq(patients.id, patientId), isNull(patients.deletedAt)))
+        .where(and(eq(patients.id, patientId), eq(patients.clinicId, session.clinicId), isNull(patients.deletedAt)))
         .returning({ id: patients.id });
       if (!row) return false;
 
       await tx.insert(auditLog).values({
         actorId: session.userId,
+        clinicId: session.clinicId,
         action: "patient.notes.update",
         entity: "patients",
         entityId: String(patientId),

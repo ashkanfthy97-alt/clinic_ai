@@ -1,0 +1,3 @@
+import Link from "next/link";
+import { publicCopy as c } from "@/lib/i18n";
+export function PublicFooter() {return <footer className="border-t border-hairline pb-24 pt-8 sm:pb-8"><div className="mx-auto flex max-w-6xl flex-col justify-between gap-6 px-5 sm:px-8 md:flex-row"><div><p className="font-semibold">{c.brand}</p><p className="mt-2 text-sm text-muted">{c.footerDescription}</p><p className="mt-2 text-xs text-muted">{c.footerNote}</p></div><div className="flex flex-wrap items-center gap-6 text-sm text-muted"><Link href="/book">{c.book}</Link><Link href="/login">{c.login}</Link></div></div></footer>;}

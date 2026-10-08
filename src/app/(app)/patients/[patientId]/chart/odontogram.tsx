@@ -11,6 +11,7 @@ import type { getPatientDentalChart } from "@/lib/queries/patients";
 import { toothStatus, toothStatusValues, type ToothStatus } from "@/lib/status";
 import { ToothPanel } from "./tooth-panel";
 import { ToothGlyph } from "./tooth-glyph";
+import styles from "./odontogram.module.css";
 
 type ChartData = Awaited<ReturnType<typeof getPatientDentalChart>>;
 type Tooth = {
@@ -68,7 +69,7 @@ export function Odontogram({
           {!canEdit ? <Badge variant="neutral">{t.chart.readOnly}</Badge> : null}
         </CardHeader>
         <CardBody>
-          <section aria-label={t.chart.legendTitle} className="mb-6">
+          <section aria-label={t.chart.legendTitle} className="mb-5 border-b border-hairline pb-4">
             <h3 className="mb-3 text-meta font-medium text-muted">{t.chart.legendTitle}</h3>
             <ul className="flex flex-wrap gap-x-4 gap-y-2">
               {toothStatusValues.map((status) => (
@@ -133,25 +134,25 @@ function DentalArch({
 
   return (
     <section aria-label={title} className="min-w-0">
-      <header className="mb-1 flex items-center justify-between gap-2 px-2">
+      <header className="mb-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-2">
         <h3 className="text-meta font-semibold text-ink">{title}</h3>
         <span className="text-meta text-muted">{t.chart.orientationNote}</span>
       </header>
-      <div dir="ltr" className="overflow-x-auto overscroll-x-contain pb-2">
-        <div className="relative mx-auto h-[132px] min-w-[800px]">
+      <div dir="ltr" className={styles.archScroll}>
+        <div className={styles.arch}>
           <svg aria-hidden="true" viewBox="0 0 800 132" preserveAspectRatio="none" className="pointer-events-none absolute inset-0 size-full">
             <path
               d={isUpper ? "M28 17 Q400 128 772 17" : "M28 115 Q400 4 772 115"}
               fill="none"
               stroke="var(--color-primary-tint)"
-              strokeWidth="5"
+              strokeWidth="2"
               strokeLinecap="round"
             />
             <path
               d={isUpper ? "M28 17 Q400 128 772 17" : "M28 115 Q400 4 772 115"}
               fill="none"
               stroke="var(--color-primary)"
-              strokeWidth="1.5"
+              strokeWidth="0.75"
               strokeLinecap="round"
               opacity="0.24"
             />
@@ -160,7 +161,7 @@ function DentalArch({
             const metadata = chartTeeth.find((item) => item.fdiNumber === tooth.fdiNumber)!;
             const curve = Math.sin((metadata.position / 15) * Math.PI) * 38;
             const top = isUpper ? curve : 38 - curve;
-            const rotation = (metadata.position - 7.5) * 4;
+            const rotation = (metadata.position - 7.5) * 1.25;
             const selected = selectedFdi === tooth.fdiNumber;
 
             return (
@@ -171,8 +172,8 @@ function DentalArch({
                 aria-pressed={selected}
                 title={`${t.chart.tooth} ${faNum(tooth.number)} — ${toothStatus[tooth.status].label}`}
                 onClick={() => onSelect(tooth)}
-                style={{ left: `${5 + (metadata.position / 15) * 90}%`, top: `${top}px` }}
-                className={`group absolute z-10 flex min-h-16 w-11 -translate-x-1/2 flex-col items-center justify-start gap-0.5 rounded-lg px-0.5 py-0.5 transition-colors focus-visible:z-20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${selected ? "bg-primary-tint/70" : "hover:bg-primary-tint/50"}`}
+                style={{ left: `${3.125 + (metadata.position / 15) * 93.75}%`, top: `${top}px` }}
+                className={styles.tooth}
               >
                 <ToothGlyph
                   type={metadata.type}
@@ -181,7 +182,7 @@ function DentalArch({
                   flipped={!isUpper}
                   rotation={rotation}
                 />
-                <span dir="ltr" className="nums text-[12px] font-semibold leading-none text-ink">
+                <span dir="ltr" className={`nums ${styles.number}`}>
                   {faNum(tooth.number)}
                 </span>
               </button>

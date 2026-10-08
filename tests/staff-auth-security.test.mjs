@@ -2,20 +2,23 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHmac } from 'node:crypto';
 import { loadModule, chain } from './auth-module-harness.mjs';
+import { selectActiveClinicMembership } from '../src/lib/clinic-context.ts';
 const schema = new Proxy({}, { get: (_, name) => new Proxy({ name }, { get: (_, column) => column === 'name' ? name : ({ name, column }) }) });
 const orm = Object.fromEntries(['and','eq','gt','isNull','desc','ilike','isNotNull','or','gte','lt','inArray'].map(name => [name, () => ({})]));
-const common = { 'drizzle-orm': orm, react: { cache: fn => fn }, '@/db/schema': schema, '@/lib/i18n': { t: { a11y: { unauthorized: 'Unauthorized', forbidden: 'Forbidden' } } } };
+const common = { 'drizzle-orm': orm, react: { cache: fn => fn }, '@/db/schema': schema, '@/lib/clinic-context': { selectActiveClinicMembership }, '@/lib/i18n': { t: { a11y: { unauthorized: 'Unauthorized', forbidden: 'Forbidden' } } } };
 function sessionHarness() {
   let cookie; let persisted; let now = Date.now();
   const user = { id: 3, email: 'staff@synthetic.test', fullName: 'Synthetic staff', role: 'doctor', isActive: true, passwordHash: 'synthetic-hash' };
+  const membership = { clinicId: 5, role: 'doctor', membershipStatus: 'active', status: 'active' };
+  const clinic = { id: 5, status: 'active' };
   const db = {
-    select: () => ({ from: table => chain(table.name === 'staffSessions' ? (persisted && !persisted.revokedAt && persisted.expiresAt.getTime() > now ? [persisted] : []) : [user]) }),
+    select: () => ({ from: table => chain(table.name === 'staffSessions' ? (persisted && !persisted.revokedAt && persisted.expiresAt.getTime() > now ? [persisted] : []) : table.name === 'clinicMemberships' ? [membership] : table.name === 'clinics' ? [clinic] : [user]) }),
     insert: () => ({ values: value => { persisted = { ...value }; return Promise.resolve(); } }),
     update: () => ({ set: value => ({ where: () => { if(persisted) Object.assign(persisted, value); return Promise.resolve(); } }) }),
   };
   class Clock extends Date { constructor(...args) { super(...(args.length ? args : [now])); } static now() { return now; } }
   const api = loadModule('../src/lib/session.ts', { ...common, '@/db': { db }, '@/lib/session-cookie': { SESSION_COOKIE: 'clinic_session' }, 'next/headers': { cookies: async () => ({ get: () => cookie ? { value: cookie } : undefined, set: (_, value) => { cookie = value; }, delete: () => { cookie = undefined; } }) } }, { Date: Clock, process: { env: { SESSION_SECRET: 'synthetic-test-secret' } } });
-  return { api, user, setCookie: value => { cookie = value; }, cookie: () => cookie, expire: () => { now += 13 * 3600000; }, revoke: () => { if (persisted) persisted.revokedAt = new Date(); } };
+  return { api, user, membership, setCookie: value => { cookie = value; }, cookie: () => cookie, expire: () => { now += 13 * 3600000; }, revoke: () => { if (persisted) persisted.revokedAt = new Date(); } };
 }
 test('staff rejects legacy signed identity cookies without persisted expiry', async () => {
   const h = sessionHarness();
@@ -29,7 +32,7 @@ test('staff cookie validation rejects missing, fake and malformed cookies', asyn
 });
 test('issued staff session expires on server and ignores cookie replay', async () => {
   const h = sessionHarness(); await h.api.createSession({ userId:3, ...h.user });
-  assert.equal((await h.api.getSession()).userId,3); h.expire(); assert.equal(await h.api.getSession(),null);
+  assert.equal((await h.api.getSession()).userId,3); assert.equal((await h.api.getSession()).clinicId,5); h.expire(); assert.equal(await h.api.getSession(),null);
 });
 test('logout revokes copied staff cookie and rejects replay', async () => {
   const h = sessionHarness(); await h.api.createSession({ userId:3, ...h.user }); const raw=h.cookie();
@@ -38,6 +41,16 @@ test('logout revokes copied staff cookie and rejects replay', async () => {
 test('staff rejects revoked sessions and inactive accounts', async () => {
   const h=sessionHarness(); await h.api.createSession({ userId:3, ...h.user }); h.user.isActive=false; assert.equal(await h.api.getSession(),null);
   h.user.isActive=true; h.revoke(); assert.equal(await h.api.getSession(),null);
+});
+
+test('verified clinic owner receives the doctor workspace role only within the owner clinic', async () => {
+  const h = sessionHarness();
+  h.membership.role = 'owner';
+  await h.api.createSession({ userId: 3 });
+  const session = await h.api.getSession();
+  assert.equal(session.clinicId, 5);
+  assert.equal(session.clinicRole, 'owner');
+  assert.equal(session.role, 'doctor');
 });
 for (const file of ['patients','appointments','dashboard']) {
   test(`${file} staff data helpers authorize before any database read`, async () => {

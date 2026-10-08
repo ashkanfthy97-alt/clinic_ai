@@ -22,6 +22,7 @@ const writeTools = new Set<AssistantToolName>([
 ]);
 
 const fieldLists: Record<AssistantToolName, string[]> = {
+  "guest.proposeBooking": ["slotIndex", "serviceId"],
   "staff.getDailyReport": [], "staff.searchPatients": ["query", "limit"], "staff.getPatientRecord": ["patientId"], "staff.getDentalChart": ["patientId"], "staff.getTreatmentProgress": ["patientId"], "staff.getSchedule": ["doctorId"], "staff.findAvailableSlots": ["from", "to", "doctorId"],
   "staff.updatePatientProfile": ["patientId", "firstName", "lastName", "phone", "email", "address", "dateOfBirth", "gender", "emergencyContactName", "emergencyContactPhone"], "staff.updateMedicalHistory": ["patientId", "allergies", "conditions", "medications", "alerts"], "staff.updatePatientNote": ["patientId", "notes"], "staff.updateDentalChart": ["patientId", "fdiNumber", "status", "note"], "staff.createTreatment": ["patientId", "dentistId", "procedure", "toothRef", "notes"], "staff.updateTreatment": ["treatmentId", "procedure", "toothRef", "notes"], "staff.completeTreatment": ["patientId", "dentistId", "procedure", "toothRef", "notes"], "staff.createAppointment": ["patientId", "dentistId", "startAt", "reason"], "staff.updateAppointment": ["appointmentId", "startAt", "reason"], "staff.cancelAppointment": ["appointmentId", "reason"], "staff.updateDoctorAvailability": ["doctorId", "workingDays", "weeklyAbsences", "timeOff"],
   "patient.getTreatmentProgress": [], "patient.getDentalChart": [], "patient.findAvailableSlots": ["from", "to", "doctorId"], "patient.bookAppointment": ["dentistId", "startAt"],

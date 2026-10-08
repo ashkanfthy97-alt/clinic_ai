@@ -20,15 +20,16 @@ test('PostgreSQL patient sessions support real login, logout revocation, expiry,
   const pool = new Pool({ connectionString: testUrl, max: 4, connectionTimeoutMillis: 3000, statement_timeout: 5000 });
   const db = drizzle(pool, { schema });
   const suffix = randomUUID();
+  const [clinic] = await db.insert(schema.clinics).values({ slug: `patient-session-${suffix.slice(0, 8)}`, name: `Synthetic clinic ${suffix.slice(0, 8)}`, status: 'active' }).returning();
   const [patient] = await db.insert(schema.patients).values({
-    code: `PS-${suffix.slice(0, 16)}`, firstName: `SESSION_${suffix.slice(0, 8)}`, lastName: 'Synthetic', phone: '09120000000',
+    clinicId: clinic.id, code: `PS-${suffix.slice(0, 16)}`, firstName: `SESSION_${suffix.slice(0, 8)}`, lastName: 'Synthetic', phone: '09120000000',
   }).returning();
   const [otherPatient] = await db.insert(schema.patients).values({
-    code: `PO-${suffix.slice(0, 16)}`, firstName: `OTHER_${suffix.slice(0, 8)}`, lastName: 'Synthetic', phone: '09120000001',
+    clinicId: clinic.id, code: `PO-${suffix.slice(0, 16)}`, firstName: `OTHER_${suffix.slice(0, 8)}`, lastName: 'Synthetic', phone: '09120000001',
   }).returning();
   const password = 'synthetic-patient-password-123';
   const passwordHash = hashPassword(password);
-  const [account] = await db.insert(schema.patientAccounts).values({ patientId: patient.id, passwordHash, activatedAt: new Date() }).returning();
+  const [account] = await db.insert(schema.patientAccounts).values({ clinicId: clinic.id, patientId: patient.id, passwordHash, activatedAt: new Date() }).returning();
   let cookie;
   const cookieStore = {
     get: () => cookie ? { value: cookie } : undefined,
@@ -111,6 +112,7 @@ test('PostgreSQL patient sessions support real login, logout revocation, expiry,
   } finally {
     await db.delete(schema.patientAccounts).where(orm.eq(schema.patientAccounts.id, account.id));
     await db.delete(schema.patients).where(orm.inArray(schema.patients.id, [patient.id, otherPatient.id]));
+    await db.delete(schema.clinics).where(orm.eq(schema.clinics.id, clinic.id));
     await pool.end();
   }
 });

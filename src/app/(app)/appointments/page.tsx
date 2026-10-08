@@ -42,7 +42,7 @@ export default async function AppointmentsPage({ searchParams }: { searchParams:
     : selectedDentist ? [selectedDentist] : dentists;
   const availability = await Promise.all(availableDentists.map(async (dentist) => ({
     dentist,
-    slots: await getAvailableSlotsForDoctor(dentist.id, start, end),
+    slots: await getAvailableSlotsForDoctor(dentist.id, start, end, session.clinicId),
   })));
   const slotsByDay = new Map(days.map((date) => [toClinicDateTimeLocal(date).slice(0, 10), [] as { startAt: Date; endAt: Date; dentistName: string }[]]));
   for (const item of availability) {

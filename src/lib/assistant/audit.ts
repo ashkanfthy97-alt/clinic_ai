@@ -6,6 +6,7 @@ export async function auditAssistantTool(event: AssistantAuditEvent): Promise<vo
   const { auditLog } = await import("@/db/schema");
   const target = event.targetId === undefined ? undefined : `${event.tool}:${event.targetId}`;
   await db.insert(auditLog).values({
+    clinicId: event.actor.clinicId,
     actorId: event.actor.kind === "staff" ? event.actor.userId : null,
     patientAccountId: event.actor.kind === "patient" ? event.actor.patientAccountId : null,
     action: "assistant.read",

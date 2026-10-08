@@ -68,7 +68,7 @@ async function changeStatus(
       const [current] = await tx
         .select({ id: appointments.id, patientId: appointments.patientId, status: appointments.status, startAt: appointments.startAt })
         .from(appointments)
-        .where(and(eq(appointments.id, id), isNull(appointments.deletedAt)))
+        .where(and(eq(appointments.id, id), eq(appointments.clinicId, session.clinicId), isNull(appointments.deletedAt)))
         .for("update")
         .limit(1);
       if (!current || !await isAppointmentMutationAllowed(tx, current, action)) {
@@ -89,12 +89,13 @@ async function changeStatus(
                   (action === "cancel" ? t.appointment.cancelledByReception : t.appointment.patientNoShow),
               }),
         })
-        .where(and(eq(appointments.id, id), eq(appointments.status, current.status)))
+        .where(and(eq(appointments.id, id), eq(appointments.clinicId, session.clinicId), eq(appointments.status, current.status)))
         .returning({ id: appointments.id });
       if (!updated) return { ok: false as const, error: t.appointment.errors.state };
 
       await tx.insert(auditLog).values({
         actorId: session.userId,
+        clinicId: session.clinicId,
         action: `appointment.${action === "no-show" ? "no_show" : action}`,
         entity: "appointments",
         entityId: String(id),
@@ -139,7 +140,7 @@ export async function checkInAppointment(id: number): Promise<AppointmentActionR
       const [current] = await tx
         .select({ id: appointments.id, patientId: appointments.patientId, status: appointments.status, startAt: appointments.startAt })
         .from(appointments)
-        .where(and(eq(appointments.id, appointmentId), isNull(appointments.deletedAt)))
+        .where(and(eq(appointments.id, appointmentId), eq(appointments.clinicId, session.clinicId), isNull(appointments.deletedAt)))
         .for("update")
         .limit(1);
       if (!current || !await isAppointmentMutationAllowed(tx, current, "check-in")) {
@@ -152,6 +153,7 @@ export async function checkInAppointment(id: number): Promise<AppointmentActionR
 
       await tx.insert(auditLog).values({
         actorId: session.userId,
+        clinicId: session.clinicId,
             action: "appointment.check-in",
         entity: "appointments",
         entityId: String(appointmentId),
@@ -194,7 +196,7 @@ export async function createAppointment(
       const [patient] = await tx
         .select({ id: patients.id })
         .from(patients)
-        .where(and(eq(patients.id, patientId), eq(patients.status, "active"), isNull(patients.deletedAt)))
+        .where(and(eq(patients.id, patientId), eq(patients.clinicId, session.clinicId), eq(patients.status, "active"), isNull(patients.deletedAt)))
         .limit(1);
       if (!patient) return { ok: false as const, error: t.appointment.errors.patient };
 
@@ -207,7 +209,7 @@ export async function createAppointment(
       if (!dentist) return { ok: false as const, error: t.appointment.errors.dentist };
 
       const { start: dayStart, end: dayEnd } = clinicDayRange(startAt);
-      const slots = await getAvailableSlotsForDoctor(dentistId, dayStart, dayEnd, tx);
+      const slots = await getAvailableSlotsForDoctor(dentistId, dayStart, dayEnd, session.clinicId, tx);
       const approvedSlot = findExactAvailableSlot(slots, startAt);
       if (!approvedSlot) return { ok: false as const, error: t.appointment.errors.conflict };
       const endAt = approvedSlot.endAt;
@@ -220,7 +222,7 @@ export async function createAppointment(
         const [oldRow] = await tx
           .select({ id: appointments.id, patientId: appointments.patientId, status: appointments.status, startAt: appointments.startAt })
           .from(appointments)
-          .where(and(eq(appointments.id, oldId), isNull(appointments.deletedAt)))
+          .where(and(eq(appointments.id, oldId), eq(appointments.clinicId, session.clinicId), isNull(appointments.deletedAt)))
           .for("update")
           .limit(1);
         if (!oldRow || !await isAppointmentMutationAllowed(tx, oldRow, "reschedule") || oldRow.patientId !== patientId) {
@@ -231,6 +233,7 @@ export async function createAppointment(
 
       const conflicts = [
         eq(appointments.dentistId, dentistId),
+        eq(appointments.clinicId, session.clinicId),
         inArray(appointments.status, activeStatuses),
         isNull(appointments.deletedAt),
         lt(appointments.startAt, endAt),
@@ -246,11 +249,12 @@ export async function createAppointment(
 
       const [created] = await tx
         .insert(appointments)
-        .values({ patientId, dentistId, startAt, endAt, reason: reason || null, status: "scheduled" })
+        .values({ clinicId: session.clinicId, patientId, dentistId, startAt, endAt, reason: reason || null, status: "scheduled" })
         .returning({ id: appointments.id });
 
       await tx.insert(auditLog).values({
         actorId: session.userId,
+        clinicId: session.clinicId,
         action: oldAppointment ? "appointment.rebook" : "appointment.create",
         entity: "appointments",
         entityId: String(created.id),
@@ -265,9 +269,10 @@ export async function createAppointment(
             cancelledAt: now,
             cancellationReason: t.appointment.rescheduledReason,
           })
-          .where(eq(appointments.id, oldAppointment.id));
+          .where(and(eq(appointments.id, oldAppointment.id), eq(appointments.clinicId, session.clinicId)));
         await tx.insert(auditLog).values({
           actorId: session.userId,
+          clinicId: session.clinicId,
           action: "appointment.rescheduled",
           entity: "appointments",
           entityId: String(oldAppointment.id),

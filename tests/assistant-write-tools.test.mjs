@@ -54,7 +54,7 @@ const staffInputs = {
 test("both staff roles can propose every approved staff write, without mutating", async () => {
   for (const role of ["doctor", "receptionist"]) {
     const h = harness();
-    const actor = { kind: "staff", userId: 3, role };
+    const actor = { kind: "staff", userId: 3, clinicId: 5, role };
     for (const [tool, input] of Object.entries(staffInputs)) {
       const proposal = await h.tools.propose({ actor }, tool, input);
       assert.equal(proposal.ok, true, `${role} may propose ${tool}`);
@@ -66,7 +66,7 @@ test("both staff roles can propose every approved staff write, without mutating"
 
 test("invalid chart, appointment, and availability inputs are rejected before preview", async () => {
   const h = harness();
-  const context = { actor: { kind: "staff", userId: 3, role: "doctor" } };
+  const context = { actor: { kind: "staff", userId: 3, clinicId: 5, role: "doctor" } };
   for (const [tool, input] of [
     ["staff.updateDentalChart", { patientId: 42, fdiNumber: 99, status: "healthy", note: "" }],
     ["staff.updateDentalChart", { patientId: 42, fdiNumber: 11, status: "unverified", note: "" }],
@@ -81,7 +81,7 @@ test("invalid chart, appointment, and availability inputs are rejected before pr
 
 test("patients cannot propose staff writes and only their own booking can be proposed", async () => {
   const h = harness();
-  const context = { actor: { kind: "patient", patientId: 42, patientAccountId: 7 } };
+  const context = { actor: { kind: "patient", patientId: 42, patientAccountId: 7, clinicId: 5 } };
   assert.deepEqual(await h.tools.propose(context, "staff.updateDentalChart", staffInputs["staff.updateDentalChart"]), { ok: false, code: "forbidden" });
   const booking = await h.tools.propose(context, "patient.bookAppointment", { dentistId: 3, startAt: "2035-01-10T08:00:00.000Z" });
   assert.equal(booking.ok, true);
@@ -90,7 +90,7 @@ test("patients cannot propose staff writes and only their own booking can be pro
 
 test("a matching confirmation executes once; altered and replayed writes do not mutate", async () => {
   const h = harness();
-  const context = { actor: { kind: "staff", userId: 3, role: "receptionist" } };
+  const context = { actor: { kind: "staff", userId: 3, clinicId: 5, role: "receptionist" } };
   const input = staffInputs["staff.updatePatientNote"];
   const proposal = await h.tools.propose(context, "staff.updatePatientNote", input);
   assert.equal(h.calls.mutate.length, 0);
@@ -103,7 +103,7 @@ test("a matching confirmation executes once; altered and replayed writes do not 
 
 test("patient booking binds the authenticated patient and a one-time confirmation", async () => {
   const h = harness();
-  const context = { actor: { kind: "patient", patientId: 42, patientAccountId: 7 } };
+  const context = { actor: { kind: "patient", patientId: 42, patientAccountId: 7, clinicId: 5 } };
   const input = { dentistId: 3, startAt: "2035-01-10T08:00:00.000Z" };
   const proposal = await h.tools.propose(context, "patient.bookAppointment", input);
   assert.equal(proposal.ok, true);
@@ -115,7 +115,7 @@ test("patient booking binds the authenticated patient and a one-time confirmatio
 
 test("a post-commit audit failure cannot report an already committed write as failed", async () => {
   const h = harness({ audit: async (event) => { if (event.outcome === "confirmed") throw new Error("audit unavailable"); } });
-  const context = { actor: { kind: "staff", userId: 3, role: "doctor" } };
+  const context = { actor: { kind: "staff", userId: 3, clinicId: 5, role: "doctor" } };
   const input = staffInputs["staff.updatePatientNote"];
   const proposal = await h.tools.propose(context, "staff.updatePatientNote", input);
   const result = await h.tools.confirm(context, proposal.confirmationId, "staff.updatePatientNote", input);
@@ -125,7 +125,7 @@ test("a post-commit audit failure cannot report an already committed write as fa
 
 test("schema-minimal optional note and reason are accepted; invalid values are not", async () => {
   const h = harness();
-  const context = { actor: { kind: "staff", userId: 3, role: "doctor" } };
+  const context = { actor: { kind: "staff", userId: 3, clinicId: 5, role: "doctor" } };
   assert.equal((await h.tools.propose(context, "staff.updateDentalChart", { patientId: 42, fdiNumber: 11, status: "filled" })).ok, true);
   assert.equal((await h.tools.propose(context, "staff.createAppointment", { patientId: 42, dentistId: 3, startAt: "2035-01-10T08:00:00.000Z" })).ok, true);
   assert.deepEqual(await h.tools.propose(context, "staff.updateDentalChart", { patientId: 42, fdiNumber: 11, status: "filled", note: 7 }), { ok: false, code: "invalid_input" });
@@ -133,7 +133,7 @@ test("schema-minimal optional note and reason are accepted; invalid values are n
 
 test("future appointment validation uses the injected clock, not calendar time", async () => {
   const h = harness();
-  const context = { actor: { kind: "patient", patientId: 42, patientAccountId: 7 } };
+  const context = { actor: { kind: "patient", patientId: 42, patientAccountId: 7, clinicId: 5 } };
   assert.deepEqual(await h.tools.propose(context, "patient.bookAppointment", { dentistId: 3, startAt: "2034-12-31T08:00:00.000Z" }), { ok: false, code: "invalid_input" });
   assert.equal((await h.tools.propose(context, "patient.bookAppointment", { dentistId: 3, startAt: "2035-01-10T08:00:00.000Z" })).ok, true);
 });

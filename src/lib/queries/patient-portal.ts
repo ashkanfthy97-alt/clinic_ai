@@ -18,7 +18,8 @@ export async function getOwnPortalAppointments(patientId: number) {
     dentistName: users.fullName,
   }).from(appointments)
     .innerJoin(users, eq(appointments.dentistId, users.id))
-    .where(and(eq(appointments.patientId, patientId), isNull(appointments.deletedAt)))
+    .innerJoin(patients, and(eq(appointments.patientId, patients.id), eq(patients.clinicId, session.clinicId)))
+    .where(and(eq(appointments.patientId, patientId), eq(appointments.clinicId, session.clinicId), eq(patients.clinicId, session.clinicId), isNull(appointments.deletedAt)))
     .orderBy(appointments.startAt);
 }
 
@@ -27,12 +28,12 @@ export async function getOwnPortalChart(patientId: number) {
   if (session.patientId !== patientId) throw new Error(t.a11y.forbidden);
   const [teeth, treatments, profile] = await Promise.all([
     db.select({ fdiNumber: toothRecords.fdiNumber, status: toothRecords.status, updatedAt: toothRecords.updatedAt })
-      .from(toothRecords).where(eq(toothRecords.patientId, patientId)).orderBy(toothRecords.fdiNumber),
+      .from(toothRecords).where(and(eq(toothRecords.patientId, patientId), eq(toothRecords.clinicId, session.clinicId))).orderBy(toothRecords.fdiNumber),
     db.select({ performedAt: treatmentRecords.performedAt, procedure: treatmentRecords.procedure, toothRef: treatmentRecords.toothRef, dentistName: users.fullName })
       .from(treatmentRecords).innerJoin(users, eq(treatmentRecords.dentistId, users.id))
-      .where(eq(treatmentRecords.patientId, patientId)).orderBy(desc(treatmentRecords.performedAt)),
+      .where(and(eq(treatmentRecords.patientId, patientId), eq(treatmentRecords.clinicId, session.clinicId))).orderBy(desc(treatmentRecords.performedAt)),
     db.select({ firstName: patients.firstName, lastName: patients.lastName })
-      .from(patients).where(and(eq(patients.id, patientId), eq(patients.status, "active"), isNull(patients.deletedAt))).limit(1),
+      .from(patients).where(and(eq(patients.id, patientId), eq(patients.clinicId, session.clinicId), eq(patients.status, "active"), isNull(patients.deletedAt))).limit(1),
   ]);
   const seen = new Set<number>();
   const latestTreatments = treatments.filter((row) => {
@@ -54,10 +55,10 @@ export async function getOwnPortalChart(patientId: number) {
 }
 
 export async function getPatientBusySlotsForDoctor(doctorId: number, from: Date, to: Date) {
-  await requirePatientSession();
+  const session = await requirePatientSession();
   const rows = await db.select({ startAt: appointments.startAt, endAt: appointments.endAt, status: appointments.status })
     .from(appointments)
-    .where(and(eq(appointments.dentistId, doctorId), inArray(appointments.status, ["scheduled", "confirmed"]),
+    .where(and(eq(appointments.dentistId, doctorId), eq(appointments.clinicId, session.clinicId), inArray(appointments.status, ["scheduled", "confirmed"]),
       isNull(appointments.deletedAt), lt(appointments.startAt, to), gte(appointments.endAt, from)));
   return toPatientBusySlots(rows);
 }

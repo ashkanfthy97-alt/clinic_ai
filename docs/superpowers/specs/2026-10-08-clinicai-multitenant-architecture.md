@@ -1,6 +1,6 @@
 # ClinicAI Multi-Tenant Architecture and Migration Plan
 
-**Status:** Phase A complete; Phase B blocked pending confirmation of legacy data ownership.
+**Status (2026-10-08):** Phases A–B completed locally, including the confirmed Meshgin legacy backfill. Phase C scoping is implemented across the main staff, patient, booking and assistant paths; isolated two-clinic acceptance remains unverified. Phase D registration is implemented but activation is fail-closed behind `CLINICAI_TENANT_ENFORCEMENT_READY=false`. Phases E–G remain open.
 **Authority:** `C:\Users\Yashilsystem\.codex\attachments\0ab79091-1f79-49e6-81f1-8b64ae3fc994\Pasted text.txt` (ClinicAI Multi-Tenant SaaS, Registration & Super Admin).
 **Scope:** Local repository only. No production/staging infrastructure changes.
 
@@ -45,13 +45,14 @@ Other queried booking, portal-token/session, assistant-confirmation, schedule-ex
 6. Resolve clinic context from a configured clinic host/slug or a server-validated active membership. Client-supplied IDs are selectors only; every read/write rechecks membership and role in the server layer or transaction.
 7. Include clinic context and membership version in sessions; revalidate active membership and clinic status on each request. Revoke legacy cookies at cutover. Patient context is resolved from the authenticated patient-clinic record, never a submitted patient or clinic ID.
 8. Public owner provisioning creates an unverified account, clinic and owner membership transactionally, then grants access only after a configured contact verification succeeds. Without delivery configuration, use a development/test-only adapter and do not mark accounts verified.
-9. Keep super-admin access separate at `/platform`; bootstrap via a one-time explicit operator process with credential verification and audit. No public flow, email match, or shared default password can grant the role. Cross-clinic clinical access is excluded unless purpose-limited, explicitly authorized and auditable.
+9. Interpret the self-service signup as a dentist/clinic owner creating their clinic workspace. Receptionists are onboarded automatically through a recipient-bound invitation from that clinic; arbitrary public role or clinic selection is never accepted.
+10. Keep super-admin access separate at `/platform`; bootstrap via a one-time explicit operator process with credential verification and audit. No public flow, email match, or shared default password can grant the role. The owner requests a short-lived, purpose-bearing `read_only` or `read_write` clinic access grant to enter doctor/receptionist/patient areas; show a visible platform-admin banner and link every access/mutation audit event to the grant. Platform access never impersonates a person or silently discloses clinical data.
 
 ## Additive migration and compatibility sequence
 
 ### B — Schema foundation and explicit legacy mapping
 
-- Add new tables/enums/indexes first; add nullable clinic/identity references to existing clinic data. Avoid renames, drops, or global unique constraints that would reject valid cross-clinic identities.
+- Add new tables/enums/indexes first; add nullable clinic/identity references to existing clinic data. Avoid table/column drops or global unique constraints that would reject valid cross-clinic identities. Replacing a just-created platform-role index with an active-only partial index preserves all rows and permits revocation followed by a later grant.
 - Require a reviewed mapping artifact for each legacy clinic and its staff/data. Record the source snapshot/counts, mapping approval, migration version and resulting row counts without PII. Do not default rows to a newly named tenant.
 - In a transaction, create the approved clinic, convert each legacy staff role into a membership, create a separate patient identity per mapped patient row, and fill clinic ownership across dependent tables by existing foreign keys. Validate no orphan or unscoped row remains before enabling tenant reads.
 - Make clinic IDs non-null and add composite tenant-aware uniqueness/foreign keys only after validation and application compatibility. Keep prior fields/tables until a later, separately reviewed cleanup migration.
@@ -94,11 +95,15 @@ Other queried booking, portal-token/session, assistant-confirmation, schedule-ex
 
 ## Rollback and operational safeguards
 
-- Before any non-test database migration, require an operator-created backup and verified restore path. This task does not create backups or touch remote infrastructure.
+- Before any migration that backfills, transforms, deletes, or tightens constraints on existing data, require an operator-created backup and verified restore path. Pure additive tables and nullable FK columns may be applied after confirming no existing row values are changed; verify aggregate counts before and after.
 - Prefer forward-only additive migrations. Before tenant enforcement, rollback means disable the new routes/feature gate and leave additive columns/tables intact; do not reverse/drop populated tenant data.
 - After registration or tenant data exists, rollback requires a reviewed forward migration or restoring an operator-verified snapshot. Never merge tenants or discard rows as an automatic rollback.
 - Gate `NOT NULL`, RLS, and composite-FK enforcement on audited zero-orphan checks. Use bounded lock timeouts and migration preflight counts.
 
-## Phase A decision
+## Execution record
 
-Architecture and migration strategy are recorded. Phase B is **blocked**: aggregate comparison proves the configured database differs from the seed, and current schema has no source from which to safely infer a clinic owner/name or confirm ownership of the extra/changed rows. Before an ownership backfill, the operator must confirm which clinic owns this local dataset and provide the clinic display name (or confirm it is synthetic-only and may be assigned to a clearly marked demo tenant). No code/database migration for tenant ownership has been applied.
+The clinic owner confirmed the existing dataset belongs to **مشگین کلینیک (Meshgin Clinic)**. Additive migration `0010_meshgin_legacy_backfill.sql` assigns the existing local records to that one tenant and creates its clinic memberships; aggregate validation found one clinic, two staff users/memberships, six patients/identities, ten appointments, 192 tooth records, two treatment records, and zero unscoped or cross-tenant mismatches. No personal or clinical record values were printed during validation.
+
+Migrations `0011`–`0013` add owner-registration verification and clinic-specific availability indexes. `/register` provisions a pending clinic and owner, verifies the owner phone with a one-time code, and assigns a unique slug for public booking. Verified registrations remain pending unless `CLINICAI_TENANT_ENFORCEMENT_READY=true`; do not enable that flag until an isolated two-clinic integration suite demonstrates read/write isolation across every route and action. Current local `.env.example` sets the flag to false.
+
+Fresh verification on 2026-10-08: TypeScript and `drizzle-kit check` passed; focused tests passed 63/63; full suite passed 139 with six PostgreSQL integration tests skipped because `CLINICAI_TEST_DATABASE_URL` was not configured. A two-clinic integration test and browser acceptance remain required. Receptionist invitations and Super Admin provisioning/dashboard are not yet implemented, and the platform must not be represented as complete until Phases E–G are delivered and accepted.

@@ -12,7 +12,7 @@ export default async function AvailabilityPage() {
   const session = await getSession();
   if (!session) redirect("/login");
   if (session.role !== "doctor") redirect("/appointments");
-  const schedule = await getDoctorSchedule(session.userId);
+  const schedule = await getDoctorSchedule(session.userId, session.clinicId);
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">

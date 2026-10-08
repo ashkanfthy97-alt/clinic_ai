@@ -1,0 +1,1 @@
+ALTER TABLE "clinic_registration_challenges" ADD COLUMN "device_hash" varchar(64) NOT NULL;

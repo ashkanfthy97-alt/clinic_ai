@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Markazi_Text } from "next/font/google";
 import localFont from "next/font/local";
 import { t } from "@/lib/i18n";
+import { getPublicOrigin } from "@/lib/public-origin";
 import "./globals.css";
 
 // UI text — Persian + Latin, variable weight, self-hosted (next/font/local)
@@ -26,6 +27,10 @@ const markazi = Markazi_Text({
 });
 
 export const metadata: Metadata = {
+  metadataBase: (() => {
+    const origin = getPublicOrigin(process.env.APP_BASE_URL, process.env.NODE_ENV === "production");
+    return origin ? new URL(origin) : undefined;
+  })(),
   title: {
     template: "%s · کلینیک‌ای‌آی",
     default: "کلینیک‌ای‌آی",

@@ -4,7 +4,7 @@ import { sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
 
 import { db } from "@/db";
-import { patientAccounts, patients } from "@/db/schema";
+import { clinics, patientAccounts, patients } from "@/db/schema";
 import { normalizePatientIdentifier, resolvePatientCredentials } from "@/lib/patient-auth-rules";
 import { clearPatientRateLimit } from "@/lib/patient-rate-limit";
 import { createPatientSession, destroyPatientSession } from "@/lib/patient-session";
@@ -27,6 +27,9 @@ export async function loginPatient(_previous: PatientLoginState, formData: FormD
     : sql`right(regexp_replace(translate(${patients.phone}, '۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩', '01234567890123456789'), '[^0-9]', '', 'g'), 10) = ${normalized.slice(6)}`;
   const rows = await db.select({
     patientId: patients.id,
+    clinicId: patients.clinicId,
+    accountClinicId: patientAccounts.clinicId,
+    clinicStatus: clinics.status,
     fullName: sql<string>`${patients.firstName} || ' ' || ${patients.lastName}`,
     phone: patients.phone,
     email: patients.email,
@@ -36,6 +39,7 @@ export async function loginPatient(_previous: PatientLoginState, formData: FormD
     deletedAt: patients.deletedAt,
   }).from(patientAccounts)
     .innerJoin(patients, sql`${patientAccounts.patientId} = ${patients.id}`)
+    .innerJoin(clinics, sql`${clinics.id} = ${patients.clinicId} AND ${patientAccounts.clinicId} = ${patients.clinicId}`)
     .where(identityCondition);
 
   const account = resolvePatientCredentials(rows.map((row) => ({
@@ -44,13 +48,13 @@ export async function loginPatient(_previous: PatientLoginState, formData: FormD
     phone: row.phone,
     email: row.email,
     passwordHash: row.passwordHash,
-    active: row.activatedAt !== null && row.status === "active" && row.deletedAt === null,
+    active: row.activatedAt !== null && row.status === "active" && row.deletedAt === null && row.clinicId !== null && row.clinicId === row.accountClinicId && row.clinicStatus === "active",
   })), identifier, password);
   if (!account) return { error: t.portal.invalidLogin };
   await clearPatientRateLimit(`auth:patient-login:identifier:${normalized}`);
 
   await db.update(patientAccounts).set({ lastLoginAt: new Date() })
-    .where(sql`${patientAccounts.patientId} = ${account.patientId}`);
+    .where(sql`${patientAccounts.patientId} = ${account.patientId} AND ${patientAccounts.clinicId} IS NOT NULL`);
   await createPatientSession({ patientId: account.patientId, authMethod: "password" });
   redirect("/portal");
 }

@@ -50,6 +50,62 @@
       "when": 1791298655761,
       "tag": "0006_patient_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1791440338098,
+      "tag": "0007_tan_hairball",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1791462979066,
+      "tag": "0008_clinic_tenant_foundation",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1791463064923,
+      "tag": "0009_platform_access_grants",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1791463629610,
+      "tag": "0010_meshgin_legacy_backfill",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1791465060715,
+      "tag": "0011_clinic_owner_registration",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1791465220072,
+      "tag": "0012_clinic_registration_device_binding",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1791465517729,
+      "tag": "0013_clinic_registration_phone_verified",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1791467997485,
+      "tag": "0014_password_reset_challenges",
+      "breakpoints": true
     }
   ]
 }

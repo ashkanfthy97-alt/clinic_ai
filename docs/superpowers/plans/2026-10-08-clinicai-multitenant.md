@@ -38,11 +38,13 @@
 
 **Files:** `src/db/schema.ts`, new Drizzle migration and snapshot/journal, focused migration tests, status report.
 
-- [ ] Add clinics, clinic memberships, platform roles, recipient-bound hashed invitations, patient identities, and tenant ownership links additively.
-- [ ] Add nullable tenant references to all clinic-owned records first. Preserve legacy keys/columns and all current application changes.
+- [x] Add clinics, clinic memberships, platform roles, purpose-limited audited platform access grants, recipient-bound hashed invitations, patient identities, and tenant ownership links additively.
+- [x] Add nullable tenant references to all clinic-owned records first. Preserve legacy keys/columns and all current application changes.
+- [x] Apply empty tables/nullable references to the configured local database; before/after aggregate counts confirm existing row counts are unchanged and no legacy row was assigned.
+- [x] Add schema-contract tests for table/constraint presence and migration non-destructiveness.
 - [ ] Backfill only from an explicitly reviewed legacy mapping; do not map unconfirmed data. Validate every dependent relation and zero orphan/unscoped counts transactionally.
 - [ ] Apply non-null/composite tenant constraints only after data and application compatibility checks. Migration must be retry-safe and never truncate/delete.
-- [ ] Prove migration up on a disposable copy and schema consistency; do not apply to the configured existing database until a backup/restore path and ownership approval exist.
+- [ ] Verify against an isolated test database when `CLINICAI_TEST_DATABASE_URL` is configured; it is currently absent. Tenant backfill also requires an operator-verified backup/restore path and explicit ownership approval.
 
 ## Phase C — Tenant-aware authorization
 
@@ -89,6 +91,13 @@
 - [ ] Run focused tests per phase, then full test suite, TypeScript, ESLint, production build, migration consistency, and synthetic-data desktop/mobile Persian RTL acceptance.
 - [ ] Update project status and record one focused commit per completed phase; never include or stage unrelated existing work.
 
-## Execution gate
+## Current execution status — 2026-10-08
 
-Phase A is documented and verified. Phase B is paused before tenant backfill because the current local database does not match the seed source (notably 10 vs. 6 appointments, 9 vs. 1 audit events, and missing seed schedule rows), and the single-clinic schema contains no clinic owner/name mapping. Continue after the operator explicitly confirms the ownership mapping. No migration was generated/applied and no app behavior was changed in this phase.
+- Phase A: architecture and migration approach documented.
+- Phase B: additive schema and verified Meshgin ownership backfill are applied locally (migrations `0008`–`0013`). Existing clinic records were assigned to Meshgin only after the owner confirmed its name. No destructive seed/reset was used.
+- Phase C: tenant context, staff/patient sessions, staff queries, appointments, availability, chart/treatment writes, patient portal, public booking, public assistant, and assistant read/write confirmation paths now carry and check clinic ownership. Remaining two-clinic database acceptance has not run because `CLINICAI_TEST_DATABASE_URL` is not configured; review every path and run the isolated suite before declaring this phase complete.
+- Phase D: Persian owner signup, phone OTP, pending tenant/user/membership provisioning, anti-abuse limits, and clinic-slug public booking are implemented. New signups remain pending after phone verification unless `CLINICAI_TENANT_ENFORCEMENT_READY=true` is explicitly set. Keep it false until Phase C's two-clinic isolation suite passes.
+- Phases E and F remain unimplemented: receptionist invitation management and Super Admin bootstrap/dashboard/access workflows are not available yet.
+- Phase G remains open: isolated multi-clinic acceptance, full verification, UI acceptance and current reports are outstanding.
+
+Last verification: TypeScript passed; `drizzle-kit check` passed; focused suite passed 63/63; full suite passed 139 with 6 database integration tests skipped because no isolated test URL is configured. ESLint found a landing-page internal anchor; it was converted to `next/link` and needs a fresh lint run. Do not claim tenant isolation or clinic registration activation is fully accepted until the isolated integration suite passes.

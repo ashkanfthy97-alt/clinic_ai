@@ -1,0 +1,78 @@
+.archScroll {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-hairline) transparent;
+  padding: 8px 0 12px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, var(--color-surface), var(--color-app));
+}
+.arch {
+  position: relative;
+  height: 144px;
+  min-width: 768px;
+  max-width: 1000px;
+  margin-inline: auto;
+}
+.tooth {
+  position: absolute;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 5px;
+  width: 44px;
+  min-height: 88px;
+  padding: 5px 1px;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  transform: translateX(-50%);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+.tooth[aria-pressed="true"] {
+  background: var(--color-primary-tint);
+  border-color: var(--color-primary);
+}
+.tooth:focus-visible {
+  z-index: 2;
+  outline: 2px solid var(--color-primary);
+  outline-offset: 3px;
+}
+.glyph {
+  width: 40px;
+  height: 58px;
+  overflow: visible;
+}
+.glyph path {
+  transition: fill 160ms ease, stroke 160ms ease, opacity 160ms ease;
+}
+.selection { opacity: 0; transition: opacity 160ms ease; }
+.tooth[aria-pressed="true"] .selection { opacity: .8; }
+.number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 20px;
+  border-radius: 6px;
+  color: var(--color-ink);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  transition: color 160ms ease, background-color 160ms ease;
+}
+.tooth[aria-pressed="true"] .number {
+  background: var(--color-primary);
+  color: white;
+}
+@media (hover: hover) {
+  .tooth:hover { background: var(--color-primary-tint); }
+  .tooth:hover .number { color: var(--color-primary); }
+  .tooth[aria-pressed="true"]:hover .number { color: white; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tooth, .number, .glyph path, .selection { transition: none; }
+}

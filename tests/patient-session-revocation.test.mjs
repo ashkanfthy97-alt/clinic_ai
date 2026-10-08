@@ -6,7 +6,7 @@ function patientSessionHarness() {
   let cookie;
   let now = Date.now();
   const account = {
-    id: 22, patientAccountId: 22, patientId: 11, passwordHash: 'synthetic-patient-password-hash',
+    id: 22, patientAccountId: 22, patientId: 11, clinicId: 3, accountClinicId: 3, clinicStatus: 'active', passwordHash: 'synthetic-patient-password-hash',
     activatedAt: new Date(now), firstName: 'بیمار', lastName: 'آزمایشی', phone: '09120000000',
     status: 'active', deletedAt: null,
   };
@@ -14,9 +14,10 @@ function patientSessionHarness() {
   let reads = 0;
   const col = (table, column) => ({ table, column });
   const schema = {
-    patientAccounts: { id: col('patientAccounts', 'id'), patientId: col('patientAccounts', 'patientId'), passwordHash: col('patientAccounts', 'passwordHash'), activatedAt: col('patientAccounts', 'activatedAt') },
-    patients: { id: col('patients', 'id'), firstName: col('patients', 'firstName'), lastName: col('patients', 'lastName'), phone: col('patients', 'phone'), status: col('patients', 'status'), deletedAt: col('patients', 'deletedAt') },
-    patientSessions: { tokenHash: col('patientSessions', 'tokenHash'), patientAccountId: col('patientSessions', 'patientAccountId'), expiresAt: col('patientSessions', 'expiresAt'), revokedAt: col('patientSessions', 'revokedAt'), passwordFingerprint: col('patientSessions', 'passwordFingerprint') },
+    patientAccounts: { id: col('patientAccounts', 'id'), patientId: col('patientAccounts', 'patientId'), clinicId: col('patientAccounts', 'clinicId'), passwordHash: col('patientAccounts', 'passwordHash'), activatedAt: col('patientAccounts', 'activatedAt') },
+    patients: { id: col('patients', 'id'), clinicId: col('patients', 'clinicId'), firstName: col('patients', 'firstName'), lastName: col('patients', 'lastName'), phone: col('patients', 'phone'), status: col('patients', 'status'), deletedAt: col('patients', 'deletedAt') },
+    clinics: { id: col('clinics', 'id'), status: col('clinics', 'status') },
+    patientSessions: { tokenHash: col('patientSessions', 'tokenHash'), patientAccountId: col('patientSessions', 'patientAccountId'), clinicId: col('patientSessions', 'clinicId'), expiresAt: col('patientSessions', 'expiresAt'), revokedAt: col('patientSessions', 'revokedAt'), passwordFingerprint: col('patientSessions', 'passwordFingerprint') },
   };
   const orm = {
     eq: (column, value) => ({ op: 'eq', column, value }),
@@ -104,6 +105,21 @@ test('patient password change and deactivation invalidate an existing session', 
   const secondCookie = h.cookie();
   h.account.status = 'inactive';
   h.restoreCookie(secondCookie);
+  assert.equal(await h.api.getPatientSession(), null);
+});
+
+test('patient portal rejects mismatched tenant links and inactive clinic sessions', async () => {
+  const h = patientSessionHarness();
+  await h.api.createPatientSession({ patientId: 11, authMethod: 'password' });
+  const copiedCookie = h.cookie();
+  h.account.accountClinicId = 4;
+  h.restoreCookie(copiedCookie);
+  assert.equal(await h.api.getPatientSession(), null);
+
+  h.account.accountClinicId = 3;
+  await h.api.createPatientSession({ patientId: 11, authMethod: 'password' });
+  h.account.clinicStatus = 'suspended';
+  h.restoreCookie(h.cookie());
   assert.equal(await h.api.getPatientSession(), null);
 });
 

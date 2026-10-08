@@ -66,7 +66,7 @@ test("both staff roles can read a clinical record and must confirm each record c
       read: async (request, actor) => { targetReads.push({ request, actor }); return { patientId: request.input.patientId, medicalHistory: { allergies: "ثبت‌شده" } }; },
       audit: async () => {},
     });
-    const actor = { kind: "staff", userId: role === "doctor" ? 3 : 4, role };
+    const actor = { kind: "staff", userId: role === "doctor" ? 3 : 4, clinicId: 5, role };
     const record = await read({ actor }, "staff.getPatientRecord", { patientId: 42 });
     assert.equal(record.ok, true);
     assert.equal(targetReads[0].request.input.patientId, 42);
@@ -91,7 +91,7 @@ test("patient reads stay bound to the verified patient and booking needs explici
     read: async (request, actor) => { patientReads.push({ request, actor }); return { patientId: actor.patientId, ownChart: [] }; },
     audit: async () => {},
   });
-  const actor = { kind: "patient", patientId: 42, patientAccountId: 7 };
+  const actor = { kind: "patient", patientId: 42, patientAccountId: 7, clinicId: 5 };
   assert.deepEqual(await read({ actor }, "staff.getPatientRecord", { patientId: 43 }), { ok: false, code: "forbidden" });
   assert.deepEqual(await read({ actor }, "patient.getDentalChart", { patientId: 43 }), { ok: false, code: "invalid_input" });
   assert.equal(patientReads.length, 0);
