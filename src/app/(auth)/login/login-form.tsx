@@ -51,9 +51,15 @@ export function LoginForm({ redirectTo }: { redirectTo?: string }) {
       <Button type="submit" size="lg" className="w-full" disabled={pending}>
         {pending ? t.login.submitting : t.login.submit}
       </Button>
-      <p className="text-center text-sm text-muted">
-        <Link href="/register" className="font-medium text-primary underline-offset-4 hover:underline">ثبت‌نام مطب جدید</Link>
-      </p>
+      <div className="pt-1 text-center">
+        <p className="text-sm text-muted">دندان‌پزشک یا مالک مطب هستید؟</p>
+        <Link
+          href="/register"
+          className="mt-2 inline-flex min-h-10 items-center justify-center rounded-lg border border-hairline bg-surface px-4 text-sm font-medium text-muted transition-colors hover:border-primary/40 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+        >
+          ثبت‌نام مطب
+        </Link>
+      </div>
     </form>
   );
 }
