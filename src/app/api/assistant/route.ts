@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import type { ConversationProvider } from "@/lib/assistant/providers/contracts";
-import { createOpenAIResponsesProvider } from "@/lib/assistant/providers/openai-responses";
+import { getConfiguredAssistantProvider } from "@/lib/assistant/providers/configured";
 import { createAssistantOrchestrator } from "@/lib/assistant/orchestrator";
 import { isSameOriginPost, resolveAssistantContext } from "@/lib/assistant/request-context";
 import { acquireProviderLease, providerLimitResponse } from "@/lib/assistant/provider-limits";
@@ -9,10 +9,7 @@ import { acquireProviderLease, providerLimitResponse } from "@/lib/assistant/pro
 export const runtime = "nodejs";
 
 function getConfiguredProvider(): ConversationProvider | null {
-  const apiKey = process.env.OPENAI_API_KEY;
-  const model = process.env.ASSISTANT_OPENAI_MODEL;
-  if (!apiKey || !model) return null;
-  try { return createOpenAIResponsesProvider({ apiKey, model }); } catch { return null; }
+  return getConfiguredAssistantProvider();
 }
 
 async function readBoundedBody(request: Request, maxBytes: number): Promise<string | null> {

@@ -32,10 +32,10 @@ export const metadata: Metadata = {
     return origin ? new URL(origin) : undefined;
   })(),
   title: {
-    template: "%s · کلینیک‌ای‌آی",
-    default: "کلینیک‌ای‌آی",
+    template: "%s · مشگین کلینیک",
+    default: "مشگین کلینیک",
   },
-  description: "مدیریت مطب برای کلینیک‌های دندان‌پزشکی مدرن",
+  description: "سامانهٔ رزرو و پیگیری نوبت دندان‌پزشکی مشگین کلینیک",
 };
 
 export default function RootLayout({

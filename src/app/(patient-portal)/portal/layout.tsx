@@ -6,6 +6,7 @@ import { logoutPatient } from "@/app/actions/patient-auth";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { AssistantLauncher } from "@/components/assistant/assistant-launcher";
 import { getPatientSession } from "@/lib/patient-session";
+import { getConfiguredAssistantProvider } from "@/lib/assistant/providers/configured";
 import { t } from "@/lib/i18n";
 
 export const metadata: Metadata = { robots: { index: false, follow: false } };
@@ -13,7 +14,7 @@ export const metadata: Metadata = { robots: { index: false, follow: false } };
 export default async function PatientPortalLayout({ children }: { children: React.ReactNode }) {
   const session = await getPatientSession();
   if (!session) redirect("/portal/login");
-  const assistantVoiceEnabled = Boolean(process.env.OPENAI_API_KEY && process.env.ASSISTANT_OPENAI_MODEL && process.env.ASSISTANT_AZURE_SPEECH_KEY && process.env.ASSISTANT_AZURE_SPEECH_REGION);
+  const assistantVoiceEnabled = Boolean(getConfiguredAssistantProvider() && process.env.ASSISTANT_AZURE_SPEECH_KEY && process.env.ASSISTANT_AZURE_SPEECH_REGION);
   return (
     <div className="min-h-dvh bg-canvas">
       <header className="border-b border-hairline bg-surface">

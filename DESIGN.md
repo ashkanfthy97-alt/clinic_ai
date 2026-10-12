@@ -15,7 +15,7 @@ This document is the design contract for implementation. No code — decisions o
 ## 1. Design principles
 
 1. **Whitespace is the luxury.** Expensive products don't shout. Generous margins, few borders, no decorative clutter.
-2. **One primary action per view.** Every screen has exactly one filled button; everything else is quiet (outline/ghost).
+2. **One clear primary task per view.** Give the main task the strongest visual treatment. Repeat the same action in a separate page section only when it helps the user continue; keep alternatives quieter.
 3. **Data over decoration.** Tables and timelines dominate dashboards. Charts and ornaments only where they answer a question.
 4. **Readability at desk distance.** The receptionist glances at the screen mid-phone-call. Body text ≥ 15px, high contrast, tabular numerals for times, 44px touch targets.
 5. **Safety information is never buried.** Medical alerts are persistent banners, not list rows.
@@ -89,9 +89,9 @@ Out of MVP scope. All tokens above are already semantic (roles, not raw colors),
 
 ### 2.7 Fonts (RTL/Persian edition)
 
-- **UI: Vazirmatn** (400/500/600/700, self-hosted TTFs in `src/fonts/`, loaded via `next/font/local`). Replaces Geist Sans.
-- **Display: Markazi Text** (400–600, via `next/font/google`, self-hosted at build). Replaces Fraunces.
-- Geist Mono remains available for Latin technical fragments if needed.
+- **UI: Vazirmatn** (400/500/600/700, self-hosted TTFs in `src/fonts/`, loaded via `next/font/local`). It is used for all functional Persian and Latin UI text.
+- **Display: Markazi Text** (400–600, loaded via `next/font/google` with Arabic and Latin subsets). It is reserved for a small number of display headlines.
+- No separate mono font is configured. Use the UI font with tabular numerals for times and codes unless a future, documented need justifies another font.
 
 ---
 
@@ -101,10 +101,10 @@ Out of MVP scope. All tokens above are already semantic (roles, not raw colors),
 
 | Role | Font | Usage |
 |---|---|---|
-| UI / everything functional | **Geist Sans** (already in project) | Nav, body, tables, forms, data |
-| Display (brand moments) | **Fraunces Light** (Google, via `next/font`) | Login headline, dashboard greeting, empty-state headlines |
+| UI / everything functional | **Vazirmatn** (self-hosted, via `next/font/local`) | Navigation, body, tables, forms, and data in Persian and Latin |
+| Display (brand moments) | **Markazi Text** (Arabic/Latin subsets via `next/font/google`) | A limited number of Persian display headlines |
 
-Fraunces appears ~4 places in the whole product. It's the warmth; Geist is the competence. If a single-family system is preferred later, drop Fraunces and use Geist Light at display sizes with `-0.02em` tracking — the layout does not depend on it.
+The implementation in `src/app/layout.tsx` and the font tokens in `src/app/globals.css` are authoritative. Do not introduce another type family without updating this contract and checking Persian glyph coverage.
 
 ### 3.1 Scale
 
@@ -125,8 +125,8 @@ Weights used: 400 / 500 / 600 / 700. No bold in body text — hierarchy comes fr
 
 | Role | Font | Why |
 |---|---|---|
-| UI / everything functional | **Vazirmatn** (self-hosted, `next/font/local`) | The standard for Persian product UI: excellent legibility at UI sizes, full Latin coverage for codes/emails, variable weights 400–700 |
-| Display (brand moments) | **Markazi Text** (Google, `next/font/google`) | Elegant Persian serif for greeting/login/empty states; appears ~4 places |
+| UI / everything functional | **Vazirmatn** (four self-hosted weights, `next/font/local`) | Persian and Latin UI text, including codes and email addresses |
+| Display (brand moments) | **Markazi Text** (`next/font/google`, Arabic and Latin subsets) | Selected Persian greeting, login, or empty-state headlines |
 
 - Line-height is more generous than the Latin scale (body 1.7) — Persian ascenders/descenders and diacritics need room; cramped Persian reads as broken.
 - Numerals: Persian digits (۰۱۲۳…) everywhere via `Intl` fa-IR formatting; times/codes use the `nums` utility (tabular). FDI tooth numbers stay Latin (clinical convention).
@@ -204,7 +204,7 @@ Role is chosen at login; the shell hides what a role can't use. No role switcher
 
 ```
 ┌───────────────────────────────────────────────────────────────┐
-│  Good morning, Dr. Reyes            ← Fraunces display        │
+│  پیام خوش‌آمدگویی پزشک               ← Markazi Text display    │
 │  Tuesday, 30 September · 6 appointments today                 │
 │                                                               │
 │  ┌ Today ────────────────────────────┐ ┌ Alerts ────────────┐ │

@@ -6,6 +6,7 @@ import {publicOtpChallenges,publicBookingGrants} from "@/db/schema";
 import {bookingHash} from "./identity";
 import {normalizeBookingPhone,normalizeOtpCode,otpAllowed} from "./rules";
 import {deliverOtp} from "./sms";
+import {localBookingDemoOtp} from "./demo-otp";
 type Purpose="booking"|"portal";
 type Failure={ok:false;code:"invalid_phone"|"cooldown"|"rate_limit"|"sms_unavailable"|"invalid_code"|"unavailable"};
 export function createOtpService(options:{send?:(phone:string,code:string)=>Promise<boolean>;now?:()=>Date}={}) {
@@ -15,7 +16,7 @@ export function createOtpService(options:{send?:(phone:string,code:string)=>Prom
   const phone=normalizeBookingPhone(rawPhone);
   if(!phone)return {ok:false,code:"invalid_phone"};
   const date=now(),phoneHash=bookingHash("phone:"+phone),deviceHash=bookingHash("device:"+device),sourceHash=bookingHash("source:"+source);
-  const challengeId=randomBytes(24).toString("hex"),code=String(randomInt(0,1000000)).padStart(6,"0");
+  const challengeId=randomBytes(24).toString("hex"),demo=localBookingDemoOtp(),demoPhone=demo&&normalizeBookingPhone(demo.phone)===phone,code=demoPhone?demo.code:String(randomInt(0,1000000)).padStart(6,"0");
   try {
    const allowed=await db.transaction(async tx=>{
     for(const key of ["otp-phone:"+phoneHash,"otp-device:"+deviceHash,"otp-source:"+sourceHash].sort())await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${key})::bigint)`);
@@ -27,7 +28,7 @@ export function createOtpService(options:{send?:(phone:string,code:string)=>Prom
     return null;
    });
    if(allowed)return {ok:false,code:allowed};
-   if(!await (options.send??deliverOtp)(phone,code))return {ok:false,code:"sms_unavailable"};
+   if(!demoPhone&&!await (options.send??deliverOtp)(phone,code))return {ok:false,code:"sms_unavailable"};
    await db.update(publicOtpChallenges).set({delivered:true}).where(eq(publicOtpChallenges.id,challengeId));
    return {ok:true,challengeId};
   }catch{return {ok:false,code:"unavailable"};}

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Logo } from "@/components/layout/logo";
 import { cx } from "@/lib/cx";
@@ -132,18 +132,53 @@ export function MobileNav({
   onClose: () => void;
 }) {
   const items = navItems(user.role, user.clinicRole);
-  if (!open) return null;
+  const dialogRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
+    if (open && !dialog.open) {
+      const previousOverflow = document.body.style.overflow;
+      dialog.showModal();
+      document.body.style.overflow = "hidden";
+
+      return () => {
+        if (dialog.open) dialog.close();
+        document.body.style.overflow = previousOverflow;
+      };
+    }
+
+    if (!open && dialog.open) dialog.close();
+  }, [open]);
 
   return (
-    <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true">
-      <button
-        aria-label={t.shell.closeMenu}
-        onClick={onClose}
-        className="absolute inset-0 bg-ink/30"
-      />
-      <aside className="absolute inset-y-0 start-0 w-72 bg-surface shadow-panel">
-        <div className="flex h-16 items-center gap-2.5 border-b border-hairline px-5">
-          <span className="text-[15px] font-semibold text-ink">{t.brand.name}</span>
+    <dialog
+      id="clinicai-mobile-menu"
+      ref={dialogRef}
+      aria-labelledby="clinicai-mobile-menu-title"
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-40 m-0 h-dvh w-full max-h-none max-w-none border-0 bg-ink/30 p-0 text-ink backdrop:bg-transparent lg:hidden"
+    >
+      <aside className="absolute inset-y-0 start-0 flex w-72 flex-col bg-surface shadow-panel">
+        <div className="flex h-16 items-center justify-between gap-2.5 border-b border-hairline px-5">
+          <h2 id="clinicai-mobile-menu-title" className="text-[15px] font-semibold text-ink">
+            {t.shell.navigationMenu}
+          </h2>
+          <button
+            type="button"
+            aria-label={t.shell.closeMenu}
+            onClick={onClose}
+            className="flex size-11 shrink-0 items-center justify-center rounded-[10px] text-muted transition-colors hover:bg-sunken hover:text-ink"
+          >
+            <span aria-hidden="true" className="text-xl leading-none">×</span>
+          </button>
         </div>
         <nav className="space-y-1 px-3 py-4" aria-label={t.nav.dashboard}>
           {items.map((item) => (
@@ -154,7 +189,7 @@ export function MobileNav({
           <UserChipInline user={user} />
         </div>
       </aside>
-    </div>
+    </dialog>
   );
 }
 

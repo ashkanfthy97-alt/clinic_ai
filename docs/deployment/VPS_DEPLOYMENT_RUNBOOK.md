@@ -173,8 +173,11 @@ and `SESSION_SECRET` to a strong random value generated on the server.
 Leave `OPENAI_API_KEY`, `ASSISTANT_OPENAI_MODEL`,
 `ASSISTANT_AZURE_SPEECH_KEY`, `ASSISTANT_AZURE_SPEECH_REGION`, and
 `ASSISTANT_AZURE_SPEECH_VOICE` unconfigured unless a separate provider/privacy
-gate approves them. Keep `AUTH_TRUST_PROXY=false` unless a trusted proxy
-overwrites client-supplied forwarding headers.
+gate approves them. Keep `AUTH_TRUST_PROXY=false` unless the trusted edge proxy
+blocks direct app access and appends its verified peer address to the right of
+`X-Forwarded-For`. The app uses only that rightmost valid address; client
+supplied prefixes are ignored. For Caddy, keep the app bound to loopback and
+verify its `reverse_proxy` trust configuration before setting the flag.
 
 For example, generate the session secret without printing it:
 
@@ -249,6 +252,26 @@ Run `sudo systemctl restart clinicai` and repeat the checks.
 **Expected:** Service active and enabled, `/login` returns HTTP 200, and the
 only app listener is `127.0.0.1:3000`. **Stop if:** the service runs as root,
 binds publicly, or fails after restart.
+
+#### Optional Gemini staging assistant
+
+The text assistant can use the server-side Gemini adapter by setting
+`ASSISTANT_PROVIDER=gemini`, `ASSISTANT_GEMINI_MODEL=gemini-3.8-flash` (or the
+currently approved model), and `GEMINI_API_KEY` in the app's server-side
+`.env.local` only. Edit that file interactively on the verified staging host;
+never pass the key in an SSH command, shell history, browser bundle, chat,
+repository, or logs. Keep the file owner `clinicadmin` and mode `600`. Restart
+`clinicai` after configuration and verify an appointment-availability question
+through the existing assistant UI. Confirm a booking, reschedule, or
+cancellation still pauses for the existing explicit confirmation flow. Gemini
+receives only appointment tools and safe schedule results; clinical chart,
+patient-record, treatment, and medical-history tools remain unavailable to
+this provider. Use synthetic staging records only.
+
+**Stop if:** the host identity is not verified, the secret file's ownership or
+permissions are unclear, a clinical-data tool appears in Gemini requests, or
+appointment writes bypass explicit confirmation. Do not print or capture the
+environment file or provider request headers while verifying.
 
 ### 13. Verify DNS before Caddy/TLS
 

@@ -38,13 +38,23 @@ test('staff login uses the same expensive verification for unknown and inactive 
  }
 });
 test('database auth windows stop identifier spraying at global budget and honor trusted IP configuration',async()=>{
- const counts=new Map();const dependencies={'next/headers':{headers:async()=>({get:()=> '192.0.2.17'})},'@/lib/patient-rate-limit':{consumePatientRateLimit:async(key,max)=>{const n=(counts.get(key)??0)+1;counts.set(key,n);return n<=max;}}};
+ const counts=new Map();const dependencies={'next/headers':{headers:async()=>({get:()=> '198.51.100.9, 192.0.2.17'})},'@/lib/patient-rate-limit':{consumePatientRateLimit:async(key,max)=>{const n=(counts.get(key)??0)+1;counts.set(key,n);return n<=max;}}};
  const api=loadModule('../src/lib/auth-rate-limit.ts',dependencies,{process:{env:{}}});
  for(let n=0;n<100;n++)assert.equal(await api.consumeAuthRateLimit('staff-login',`different-${n}`),true);
  assert.equal(await api.consumeAuthRateLimit('staff-login','one-more'),false);
  const trusted=loadModule('../src/lib/auth-rate-limit.ts',dependencies,{process:{env:{AUTH_TRUST_PROXY:'true'}}});
  for(let n=0;n<30;n++)assert.equal(await trusted.consumeAuthRateLimit('patient-login',`different-${n}`),true);
  assert.equal(await trusted.consumeAuthRateLimit('patient-login','one-more'),false);
+ assert.equal([...counts.keys()].some(key=>key.includes('198.51.100.9')),false,'client-controlled prefix must not select the IP bucket');
+ assert([...counts.keys()].some(key=>key.includes('192.0.2.17')),'trusted proxy appended address must select the IP bucket');
  for(let n=0;n<5;n++)assert.equal(await api.consumeAuthRateLimit('patient-activation','same-token'),true);
  assert.equal(await api.consumeAuthRateLimit('patient-activation','same-token'),false);
+});
+
+test('trusted client IP extraction rejects malformed, missing, and oversized forwarding headers',async()=>{
+ const api=loadModule('../src/lib/client-ip.ts');
+ assert.equal(api.getTrustedClientIp('203.0.113.8, 2001:db8::1'),'2001:db8::1');
+ assert.equal(api.getTrustedClientIp('spoofed, not-an-ip'),null);
+ assert.equal(api.getTrustedClientIp(null),null);
+ assert.equal(api.getTrustedClientIp('1'.repeat(513)),null);
 });

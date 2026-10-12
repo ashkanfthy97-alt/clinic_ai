@@ -32,6 +32,7 @@ export function Topbar({
           onClick={() => setMenuOpen(true)}
           aria-label={t.shell.openMenu}
           aria-expanded={menuOpen}
+          aria-controls="clinicai-mobile-menu"
           className="flex size-11 items-center justify-center rounded-[10px] text-ink transition-colors hover:bg-sunken lg:hidden"
         >
           <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden>

@@ -14,6 +14,8 @@ import {getOrCreateBookingDevice,readBookingDevice,bookingHash,GRANT_COOKIE} fro
 import {createOtpService} from "@/lib/booking/otp";
 import {reservePatientBooking} from "@/lib/booking/reserve";
 import {resolvePublicClinicId} from "@/lib/booking/public-clinic";
+import {getTrustedClientIp} from "@/lib/client-ip";
+import type {PublicSlotsResult} from "@/lib/booking/public-slot-state";
 export type PublicActionResult={ok:boolean;error?:string;challengeId?:string;appointmentId?:number;startAt?:string};
 class ReservationFailure extends Error {constructor(public code:string){super(code);}}
 function message(code:string):string {
@@ -24,11 +26,15 @@ export async function getPublicDoctors(clinicSlug="meshgin-clinic"){
  try{const clinicId=await resolvePublicClinicId(clinicSlug);if(!clinicId)return [];return await db.select({id:users.id,name:users.fullName}).from(users).innerJoin(clinicMemberships,and(eq(clinicMemberships.userId,users.id),eq(clinicMemberships.clinicId,clinicId),eq(clinicMemberships.status,"active"))).where(and(eq(users.role,"doctor"),eq(users.isActive,true))).orderBy(users.fullName);}
  catch{return [];}
 }
-export async function getPublicSlots(doctorId:number,date:string,clinicSlug="meshgin-clinic"){
- if(!Number.isSafeInteger(doctorId)||doctorId<=0||!/^\d{4}-\d{2}-\d{2}$/.test(date))return [];
+export async function getPublicSlotsResult(doctorId:number,date:string,clinicSlug="meshgin-clinic"):Promise<PublicSlotsResult>{
+ if(!Number.isSafeInteger(doctorId)||doctorId<=0||typeof date!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(date)||typeof clinicSlug!=="string"||!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(clinicSlug)||clinicSlug.length>80)return {ok:false};
  const start=parseClinicDateTimeLocal(date+"T00:00");
- if(!start||start<clinicDayRange().start||start>shiftClinicDate(clinicDayRange().start,60))return [];
- try{const clinicId=await resolvePublicClinicId(clinicSlug);if(!clinicId)return [];const slots=await getAvailableSlotsForDoctor(doctorId,start,shiftClinicDate(start,1),clinicId);return slots.map(slot=>({start:toClinicDateTimeLocal(slot.startAt),end:toClinicDateTimeLocal(slot.endAt)}));}catch{return [];}
+ if(!start||start<clinicDayRange().start||start>shiftClinicDate(clinicDayRange().start,60))return {ok:false};
+ try{const clinicId=await resolvePublicClinicId(clinicSlug);if(!clinicId)return {ok:false};const slots=await getAvailableSlotsForDoctor(doctorId,start,shiftClinicDate(start,1),clinicId);return {ok:true,slots:slots.map(slot=>({start:toClinicDateTimeLocal(slot.startAt),end:toClinicDateTimeLocal(slot.endAt)}))};}catch{return {ok:false};}
+}
+export async function getPublicSlots(doctorId:number,date:string,clinicSlug="meshgin-clinic"){
+ const result=await getPublicSlotsResult(doctorId,date,clinicSlug);
+ return result.ok?result.slots:[];
 }
 export async function requestPublicCode(phone:string,purpose:"booking"|"portal",clinicSlug="meshgin-clinic"):Promise<PublicActionResult>{
  if(typeof phone!=="string"||phone.length>40||!["booking","portal"].includes(purpose))return {ok:false,error:c.invalidPhone};
@@ -36,7 +42,8 @@ export async function requestPublicCode(phone:string,purpose:"booking"|"portal",
   const device=await getOrCreateBookingDevice();
   const clinicId=await resolvePublicClinicId(clinicSlug);if(!clinicId)return {ok:false,error:c.failed};
   const h=await headers();
-  const source=process.env.AUTH_TRUST_PROXY==="true"?(h.get("x-forwarded-for")??"unknown").split(",")[0].trim().slice(0,100):"unknown";
+  const source=process.env.AUTH_TRUST_PROXY==="true"?getTrustedClientIp(h.get("x-forwarded-for")):"unknown";
+  if(!source)return {ok:false,error:c.failed};
   const result=await createOtpService().issue(phone,purpose,device,source,clinicId);
   return result.ok?{ok:true,challengeId:result.challengeId}:{ok:false,error:message(result.code)};
  }catch(error){return {ok:false,error:error instanceof ReservationFailure?message(error.code):c.failed};}

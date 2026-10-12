@@ -85,6 +85,7 @@ function routeHarness(operation, repo, provider, options = {}) {
   return loadModule(path, {
     '@/lib/assistant/request-context': { isSameOriginPost: () => true, resolveAssistantContext: async () => ({ ok: true, context: { actor } }) },
     '@/lib/assistant/provider-limits': { acquireProviderLease: input => limits.acquire(input), providerLimitResponse: result => Response.json(result, { status: result.code === 'limits_unavailable' ? 503 : 429, headers: { 'Cache-Control': 'no-store' } }) },
+    '@/lib/assistant/providers/configured': { getConfiguredAssistantProvider: () => provider },
     '@/lib/assistant/providers/openai-responses': { createOpenAIResponsesProvider: () => provider },
     '@/lib/assistant/orchestrator': { createAssistantOrchestrator: options.orchestrator ?? createAssistantOrchestrator },
     '@/lib/assistant/providers/azure-speech': provider,

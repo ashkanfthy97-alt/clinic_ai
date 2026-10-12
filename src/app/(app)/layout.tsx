@@ -6,6 +6,7 @@ import { AssistantLauncher } from "@/components/assistant/assistant-launcher";
 import { Topbar } from "@/components/layout/topbar";
 import { Toaster } from "@/components/ui/toast";
 import { getAppointmentOptions } from "@/lib/queries/dashboard";
+import { getConfiguredAssistantProvider } from "@/lib/assistant/providers/configured";
 import { getSession } from "@/lib/session";
 
 export const metadata: Metadata = { robots: { index: false, follow: false } };
@@ -30,7 +31,7 @@ export default async function AppLayout({
   }
 
   const user = { fullName: session.fullName, role: session.role, clinicRole: session.clinicRole };
-  const assistantVoiceEnabled = Boolean(process.env.OPENAI_API_KEY && process.env.ASSISTANT_OPENAI_MODEL && process.env.ASSISTANT_AZURE_SPEECH_KEY && process.env.ASSISTANT_AZURE_SPEECH_REGION);
+  const assistantVoiceEnabled = Boolean(getConfiguredAssistantProvider() && process.env.ASSISTANT_AZURE_SPEECH_KEY && process.env.ASSISTANT_AZURE_SPEECH_REGION);
   const appointmentOptions = session.role === "receptionist"
     ? await getAppointmentOptions()
     : undefined;

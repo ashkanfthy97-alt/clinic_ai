@@ -5,7 +5,7 @@ import {users,clinicMemberships} from "@/db/schema";
 import {readBookingDevice,bookingHash} from "@/lib/booking/identity";
 import {suggestPublicBooking,type PublicSlot} from "@/lib/booking/assistant-draft";
 import {normalizeDigits} from "@/lib/booking/rules";
-import {createOpenAIResponsesProvider} from "@/lib/assistant/providers/openai-responses";
+import {getConfiguredAssistantProvider} from "@/lib/assistant/providers/configured";
 import {acquireProviderLease,providerLimitResponse} from "@/lib/assistant/provider-limits";
 import {isSameOriginPost} from "@/lib/assistant/request-context";
 import {getAvailableSlotsForDoctor} from "@/lib/queries/availability";
@@ -28,7 +28,7 @@ export async function POST(request:Request){
  if(Object.keys(input).some(key=>key!=="message")||typeof input.message!=="string"||!input.message.trim()||input.message.length>1000)return response(c.failed,400);
  // Keep phone numbers, OTPs and email out of the public model context.
  if(/[0-9]{5,}|@/.test(normalizeDigits(input.message).replace(/[\s()-]/g,"")))return response(c.assistantPrivacy,400);
- if(!process.env.OPENAI_API_KEY||!process.env.ASSISTANT_OPENAI_MODEL)return response(c.assistantUnavailable,503);
+ const provider=getConfiguredAssistantProvider();if(!provider)return response(c.assistantUnavailable,503);
  const device=await readBookingDevice();if(!device)return response(c.failed,403);
  const clinicId=await resolvePublicClinicId(new URL(request.url).searchParams.get("clinic")??"meshgin-clinic");if(!clinicId)return response(c.failed,404);
  const requestId=randomUUID();
@@ -39,7 +39,6 @@ export async function POST(request:Request){
   const {start}=clinicDayRange(),end=shiftClinicDate(start,7);const slots:PublicSlot[]=[];
   for(const doctor of doctors){const available=await getAvailableSlotsForDoctor(doctor.id,start,end,clinicId);for(const slot of available.slice(0,24))slots.push({dentistId:doctor.id,dentistName:doctor.name,start:toClinicDateTimeLocal(slot.startAt),end:toClinicDateTimeLocal(slot.endAt)});}
   if(!slots.length)return Response.json({ok:true,text:c.noSlots},{headers:{"Cache-Control":"no-store"}});
-  const provider=createOpenAIResponsesProvider({apiKey:process.env.OPENAI_API_KEY,model:process.env.ASSISTANT_OPENAI_MODEL});
   const suggestion=await suggestPublicBooking(provider,input.message,slots,requestId,lease.signal);
   // Never echo an unvalidated model statement that a booking was completed.
   return Response.json({ok:true,text:suggestion.draft?c.assistantReview:c.assistantNoProposal,draft:suggestion.draft},{headers:{"Cache-Control":"no-store"}});
