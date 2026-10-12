@@ -16,16 +16,30 @@ export function sessionCookieName(): string {
 
 export type CurrentUser = {
   id: string;
+  sessionId: string;
+  mfaVerified: boolean;
   email: string;
   displayName: string;
   platformRole: PlatformRole;
-  memberships: Array<{ clinicId: string; clinicName: string; role: ClinicMembershipRole }>;
+  memberships: Array<{
+    clinicId: string;
+    clinicName: string;
+    role: ClinicMembershipRole;
+  }>;
 };
 
-export async function createSession(userId: string): Promise<{ token: string; expiresAt: Date }> {
+export async function createSession(
+  userId: string,
+  mfaVerified = false,
+): Promise<{ token: string; expiresAt: Date }> {
   const token = newOpaqueToken();
   const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
-  await db.insert(sessions).values({ userId, tokenHash: hashSessionToken(token), expiresAt });
+  await db.insert(sessions).values({
+    userId,
+    tokenHash: hashSessionToken(token),
+    expiresAt,
+    mfaVerifiedAt: mfaVerified ? new Date() : null,
+  });
   return { token, expiresAt };
 }
 
@@ -33,16 +47,23 @@ export async function revokeSession(token: string): Promise<void> {
   await db
     .update(sessions)
     .set({ revokedAt: new Date() })
-    .where(and(eq(sessions.tokenHash, hashSessionToken(token)), isNull(sessions.revokedAt)));
+    .where(
+      and(
+        eq(sessions.tokenHash, hashSessionToken(token)),
+        isNull(sessions.revokedAt),
+      ),
+    );
 }
 
-export async function getCurrentUser(): Promise<CurrentUser | null> {
+async function resolveCurrentUser(): Promise<CurrentUser | null> {
   const token = (await cookies()).get(sessionCookieName())?.value;
   if (!token || token.length > 128) return null;
   const now = new Date();
   const [identity] = await db
     .select({
       id: users.id,
+      sessionId: sessions.id,
+      mfaVerifiedAt: sessions.mfaVerifiedAt,
       email: users.email,
       displayName: users.displayName,
       platformRole: users.platformRole,
@@ -61,7 +82,11 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
   if (!identity) return null;
 
   const memberships = await db
-    .select({ clinicId: clinics.id, clinicName: clinics.name, role: clinicMemberships.role })
+    .select({
+      clinicId: clinics.id,
+      clinicName: clinics.name,
+      role: clinicMemberships.role,
+    })
     .from(clinicMemberships)
     .innerJoin(clinics, eq(clinics.id, clinicMemberships.clinicId))
     .where(
@@ -72,5 +97,17 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
       ),
     );
 
-  return { ...identity, memberships };
+  return {
+    ...identity,
+    mfaVerified: Boolean(identity.mfaVerifiedAt),
+    memberships,
+  };
+}
+
+export async function getCurrentUser(): Promise<CurrentUser | null> {
+  try {
+    return await resolveCurrentUser();
+  } catch {
+    throw new Error("Authentication unavailable");
+  }
 }

@@ -14,12 +14,20 @@ import {
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
-export const platformRoleEnum = pgEnum("platform_role", ["member", "platform_admin"]);
-export const clinicStatusEnum = pgEnum("clinic_status", ["pending_setup", "active", "suspended"]);
+export const platformRoleEnum = pgEnum("platform_role", [
+  "member",
+  "platform_admin",
+]);
+export const clinicStatusEnum = pgEnum("clinic_status", [
+  "pending_setup",
+  "active",
+  "suspended",
+]);
 export const clinicApplicationStatusEnum = pgEnum("clinic_application_status", [
   "pending",
   "approved",
   "rejected",
+  "request_changes",
 ]);
 export const clinicMembershipRoleEnum = pgEnum("clinic_membership_role", [
   "owner",
@@ -27,7 +35,24 @@ export const clinicMembershipRoleEnum = pgEnum("clinic_membership_role", [
   "receptionist",
   "patient",
 ]);
-export const staffInviteRoleEnum = pgEnum("staff_invite_role", ["owner", "doctor", "receptionist"]);
+export const staffInviteRoleEnum = pgEnum("staff_invite_role", [
+  "owner",
+  "doctor",
+  "receptionist",
+]);
+
+export const profileStatusEnum = pgEnum("profile_status", [
+  "draft",
+  "pending_review",
+  "published",
+  "changes_requested",
+  "suspended",
+]);
+export const mediaStatusEnum = pgEnum("media_status", [
+  "pending_review",
+  "approved",
+  "rejected",
+]);
 
 export const users = pgTable(
   "users",
@@ -37,7 +62,9 @@ export const users = pgTable(
     displayName: text("display_name").notNull(),
     passwordHash: text("password_hash"),
     platformRole: platformRoleEnum("platform_role").notNull().default("member"),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
     disabledAt: timestamp("disabled_at", { withTimezone: true }),
   },
   (table) => [
@@ -46,8 +73,14 @@ export const users = pgTable(
       .on(table.platformRole)
       .where(sql`${table.platformRole} = 'platform_admin'`),
     index("users_platform_role_idx").on(table.platformRole),
-    check("users_email_normalized_check", sql`${table.email} = lower(trim(${table.email}))`),
-    check("users_display_name_nonempty_check", sql`length(trim(${table.displayName})) > 0`),
+    check(
+      "users_email_normalized_check",
+      sql`${table.email} = lower(trim(${table.email}))`,
+    ),
+    check(
+      "users_display_name_nonempty_check",
+      sql`length(trim(${table.displayName})) > 0`,
+    ),
   ],
 );
 
@@ -61,14 +94,36 @@ export const clinics = pgTable(
     description: text("description"),
     publicPhone: text("public_phone"),
     publicAddress: text("public_address"),
+    legalName: text("legal_name"),
+    profileStatus: profileStatusEnum("profile_status")
+      .notNull()
+      .default("draft"),
+    languages: jsonb("languages").$type<string[]>().notNull().default([]),
+    amenities: jsonb("amenities").$type<string[]>().notNull().default([]),
+    faq: jsonb("faq")
+      .$type<Array<{ question: string; answer: string }>>()
+      .notNull()
+      .default([]),
+    verifiedAttributes: jsonb("verified_attributes")
+      .$type<string[]>()
+      .notNull()
+      .default([]),
+    profileReviewReason: text("profile_review_reason"),
     status: clinicStatusEnum("status").notNull().default("pending_setup"),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
   },
   (table) => [
     uniqueIndex("clinics_slug_unique").on(table.slug),
     index("clinics_status_idx").on(table.status),
-    check("clinics_slug_format_check", sql`${table.slug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$'`),
+    check(
+      "clinics_slug_format_check",
+      sql`${table.slug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$'`,
+    ),
     check("clinics_name_nonempty_check", sql`length(trim(${table.name})) > 0`),
   ],
 );
@@ -77,17 +132,29 @@ export const clinicBranches = pgTable(
   "clinic_branches",
   {
     id: uuid("id").defaultRandom().primaryKey(),
-    clinicId: uuid("clinic_id").notNull().references(() => clinics.id, { onDelete: "cascade" }),
+    clinicId: uuid("clinic_id")
+      .notNull()
+      .references(() => clinics.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     buildingName: text("building_name"),
     city: text("city").notNull(),
     address: text("address").notNull(),
     timeZone: text("time_zone").notNull().default("Asia/Tehran"),
     isPublished: boolean("is_published").notNull().default(false),
+    isProfileBranch: boolean("is_profile_branch").notNull().default(false),
   },
   (table) => [
-    index("clinic_branches_clinic_published_idx").on(table.clinicId, table.isPublished),
-    check("clinic_branches_name_nonempty_check", sql`length(trim(${table.name})) > 0`),
+    uniqueIndex("clinic_branches_profile_branch_unique")
+      .on(table.clinicId)
+      .where(sql`${table.isProfileBranch} = true`),
+    index("clinic_branches_clinic_published_idx").on(
+      table.clinicId,
+      table.isPublished,
+    ),
+    check(
+      "clinic_branches_name_nonempty_check",
+      sql`length(trim(${table.name})) > 0`,
+    ),
   ],
 );
 export const clinicApplications = pgTable(
@@ -95,6 +162,10 @@ export const clinicApplications = pgTable(
   {
     id: uuid("id").defaultRandom().primaryKey(),
     clinicName: text("clinic_name").notNull(),
+    legalName: text("legal_name"),
+    consentVersion: text("consent_version"),
+    editTokenHash: text("edit_token_hash"),
+    reviewReason: text("review_reason"),
     treatmentCategory: text("treatment_category").notNull(),
     contactName: text("contact_name").notNull(),
     contactEmail: text("contact_email").notNull(),
@@ -107,13 +178,24 @@ export const clinicApplications = pgTable(
       onDelete: "set null",
     }),
     reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
   },
   (table) => [
-    index("clinic_applications_status_created_idx").on(table.status, table.createdAt),
+    index("clinic_applications_status_created_idx").on(
+      table.status,
+      table.createdAt,
+    ),
     index("clinic_applications_contact_email_idx").on(table.contactEmail),
-    check("clinic_applications_contact_email_normalized_check", sql`${table.contactEmail} = lower(trim(${table.contactEmail}))`),
-    check("clinic_applications_pending_review_check", sql`(${table.status} = 'pending' AND ${table.reviewedAt} IS NULL) OR (${table.status} <> 'pending' AND ${table.reviewedAt} IS NOT NULL)`),
+    check(
+      "clinic_applications_contact_email_normalized_check",
+      sql`${table.contactEmail} = lower(trim(${table.contactEmail}))`,
+    ),
+    check(
+      "clinic_applications_pending_review_check",
+      sql`(${table.status} = 'pending' AND ${table.reviewedAt} IS NULL) OR (${table.status} <> 'pending' AND ${table.reviewedAt} IS NOT NULL)`,
+    ),
   ],
 );
 
@@ -129,15 +211,24 @@ export const clinicMemberships = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     role: clinicMembershipRoleEnum("role").notNull(),
     active: boolean("active").notNull().default(true),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
     createdByUserId: uuid("created_by_user_id").references(() => users.id, {
       onDelete: "set null",
     }),
   },
   (table) => [
-    uniqueIndex("clinic_memberships_clinic_user_unique").on(table.clinicId, table.userId),
+    uniqueIndex("clinic_memberships_clinic_user_unique").on(
+      table.clinicId,
+      table.userId,
+    ),
     index("clinic_memberships_user_active_idx").on(table.userId, table.active),
-    index("clinic_memberships_clinic_role_active_idx").on(table.clinicId, table.role, table.active),
+    index("clinic_memberships_clinic_role_active_idx").on(
+      table.clinicId,
+      table.role,
+      table.active,
+    ),
   ],
 );
 
@@ -150,21 +241,39 @@ export const staffInvites = pgTable(
       .references(() => clinics.id, { onDelete: "cascade" }),
     email: text("email").notNull(),
     role: staffInviteRoleEnum("role").notNull(),
-    approvedApplicationId: uuid("approved_application_id").references(() => clinicApplications.id, { onDelete: "restrict" }),
+    approvedApplicationId: uuid("approved_application_id").references(
+      () => clinicApplications.id,
+      { onDelete: "restrict" },
+    ),
     tokenHash: text("token_hash").notNull(),
     invitedByUserId: uuid("invited_by_user_id")
       .notNull()
       .references(() => users.id, { onDelete: "restrict" }),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
     acceptedAt: timestamp("accepted_at", { withTimezone: true }),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
   },
   (table) => [
     uniqueIndex("staff_invites_token_hash_unique").on(table.tokenHash),
-    uniqueIndex("staff_invites_owner_application_unique").on(table.approvedApplicationId),
-    check("staff_invites_owner_approval_check", sql`(${table.role} = 'owner' AND ${table.approvedApplicationId} IS NOT NULL) OR (${table.role} <> 'owner' AND ${table.approvedApplicationId} IS NULL)`),
-    index("staff_invites_clinic_email_created_idx").on(table.clinicId, table.email, table.createdAt),
-    check("staff_invites_email_normalized_check", sql`${table.email} = lower(trim(${table.email}))`),
+    uniqueIndex("staff_invites_owner_application_unique").on(
+      table.approvedApplicationId,
+    ),
+    check(
+      "staff_invites_owner_approval_check",
+      sql`(${table.role} = 'owner' AND ${table.approvedApplicationId} IS NOT NULL) OR (${table.role} <> 'owner' AND ${table.approvedApplicationId} IS NULL)`,
+    ),
+    index("staff_invites_clinic_email_created_idx").on(
+      table.clinicId,
+      table.email,
+      table.createdAt,
+    ),
+    check(
+      "staff_invites_email_normalized_check",
+      sql`${table.email} = lower(trim(${table.email}))`,
+    ),
   ],
 );
 
@@ -176,15 +285,23 @@ export const sessions = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     tokenHash: text("token_hash").notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
-    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+    mfaVerifiedAt: timestamp("mfa_verified_at", { withTimezone: true }),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
   },
   (table) => [
     uniqueIndex("sessions_token_hash_unique").on(table.tokenHash),
     index("sessions_user_expiry_idx").on(table.userId, table.expiresAt),
-    check("sessions_expiry_after_create_check", sql`${table.expiresAt} > ${table.createdAt}`),
+    check(
+      "sessions_expiry_after_create_check",
+      sql`${table.expiresAt} > ${table.createdAt}`,
+    ),
   ],
 );
 
@@ -192,19 +309,37 @@ export const auditEvents = pgTable(
   "audit_events",
   {
     id: uuid("id").defaultRandom().primaryKey(),
-    actorUserId: uuid("actor_user_id").references(() => users.id, { onDelete: "set null" }),
-    clinicId: uuid("clinic_id").references(() => clinics.id, { onDelete: "set null" }),
+    actorUserId: uuid("actor_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    clinicId: uuid("clinic_id").references(() => clinics.id, {
+      onDelete: "set null",
+    }),
     action: text("action").notNull(),
     targetType: text("target_type").notNull(),
     targetId: text("target_id"),
-    metadata: jsonb("metadata").$type<Record<string, string | number | boolean | null>>().notNull().default({}),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    metadata: jsonb("metadata")
+      .$type<Record<string, string | number | boolean | null>>()
+      .notNull()
+      .default({}),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
   },
   (table) => [
-    index("audit_events_actor_created_idx").on(table.actorUserId, table.createdAt),
-    index("audit_events_clinic_created_idx").on(table.clinicId, table.createdAt),
+    index("audit_events_actor_created_idx").on(
+      table.actorUserId,
+      table.createdAt,
+    ),
+    index("audit_events_clinic_created_idx").on(
+      table.clinicId,
+      table.createdAt,
+    ),
     index("audit_events_target_idx").on(table.targetType, table.targetId),
-    check("audit_events_action_nonempty_check", sql`length(trim(${table.action})) > 0`),
+    check(
+      "audit_events_action_nonempty_check",
+      sql`length(trim(${table.action})) > 0`,
+    ),
   ],
 );
 
@@ -215,16 +350,78 @@ export const authRateLimits = pgTable(
     keyHash: text("key_hash").notNull(),
     windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
     requestCount: integer("request_count").notNull().default(0),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
   },
   (table) => [
     primaryKey({ columns: [table.scope, table.keyHash, table.windowStart] }),
     index("auth_rate_limits_updated_idx").on(table.updatedAt),
-    check("auth_rate_limits_count_nonnegative_check", sql`${table.requestCount} >= 0`),
+    check(
+      "auth_rate_limits_count_nonnegative_check",
+      sql`${table.requestCount} >= 0`,
+    ),
+  ],
+);
+
+export const adminMfa = pgTable("admin_mfa", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  secretCiphertext: text("secret_ciphertext").notNull(),
+  enabledAt: timestamp("enabled_at", { withTimezone: true }),
+  lastStep: integer("last_step").notNull().default(-1),
+  recoveryHashes: jsonb("recovery_hashes")
+    .$type<string[]>()
+    .notNull()
+    .default([]),
+});
+export const passwordRecoveryTokens = pgTable("password_recovery_tokens", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  tokenHash: text("token_hash").notNull().unique(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  usedAt: timestamp("used_at", { withTimezone: true }),
+});
+export const clinicMedia = pgTable(
+  "clinic_media",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    clinicId: uuid("clinic_id")
+      .notNull()
+      .references(() => clinics.id, { onDelete: "cascade" }),
+    uploadedBy: uuid("uploaded_by")
+      .notNull()
+      .references(() => users.id),
+    storageKey: text("storage_key").notNull().unique(),
+    status: mediaStatusEnum("status").notNull().default("pending_review"),
+    alt: text("alt").notNull(),
+    decorative: boolean("decorative").notNull().default(false),
+    contentType: text("content_type").notNull(),
+    byteSize: integer("byte_size").notNull(),
+    width: integer("width").notNull(),
+    height: integer("height").notNull(),
+    checksum: text("checksum").notNull(),
+    reviewReason: text("review_reason"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("clinic_media_clinic_status_idx").on(table.clinicId, table.status),
+    check(
+      "clinic_media_size_check",
+      sql`${table.byteSize} > 0 AND ${table.byteSize} <= 5242880`,
+    ),
   ],
 );
 
 export const schema = {
+  adminMfa,
+  passwordRecoveryTokens,
+  clinicMedia,
   users,
   clinics,
   clinicBranches,
@@ -236,6 +433,7 @@ export const schema = {
   authRateLimits,
 };
 
-export type ClinicMembershipRole = (typeof clinicMembershipRoleEnum.enumValues)[number];
+export type ClinicMembershipRole =
+  (typeof clinicMembershipRoleEnum.enumValues)[number];
 export type StaffInviteRole = (typeof staffInviteRoleEnum.enumValues)[number];
 export type PlatformRole = (typeof platformRoleEnum.enumValues)[number];

@@ -6,7 +6,7 @@ This is an independent Persian RTL multi-clinic application. It lives in `apps/m
 
 The app includes public clinic pages, clinic applications, platform-admin review, owner invitation and activation, password login, revocable database sessions, role-based workspaces, owner-managed doctor/receptionist invitations, tenant-scoped access checks, audit records, and database-backed authentication limits. Clinic applications remain private until approved, and an approved clinic becomes active after its owner accepts the invitation.
 
-There is no appointment booking, patient record, clinical data, email/SMS delivery, AI service, password reset, or MFA. Invitation tokens are returned once to the authorized API caller; deliver them through an approved private channel and never place them in logs or public pages. `/api/health` is a web-process liveness check; it does not confirm database readiness.
+There is no appointment booking, patient record, clinical data, email/SMS delivery, or AI service. Staff password recovery uses a disabled server email adapter; the public response is the same for existing and absent accounts. Platform administrator MFA is mandatory before sensitive operations. Invitation tokens are returned once to the authorized API caller; deliver them through an approved private channel and never place them in logs or public pages. `/api/health` is a web-process liveness check; it does not confirm database readiness.
 
 ## Local development
 
@@ -16,7 +16,9 @@ Use Node 22 and npm. Install the app's independently locked dependencies:
 npm ci
 ```
 
-Set `DATABASE_URL`, `SESSION_SECRET`, `AUTH_RATE_LIMIT_SECRET`, and `APP_ORIGIN` in `.env.local`. Use a local PostgreSQL database. Keep each secret private and use independent random keys of at least 32 characters. `APP_ORIGIN` must be the exact origin, including scheme, used by the browser, such as `http://localhost:3100`.
+Set `DATABASE_URL`, `SESSION_SECRET`, `AUTH_RATE_LIMIT_SECRET`, `MFA_ENCRYPTION_KEY`, `MEDIA_STORAGE_PATH`, and `APP_ORIGIN` in `.env.local`. Use a local PostgreSQL database. Keep each secret private and use independent random keys of at least 32 characters. `APP_ORIGIN` must be the exact origin, including scheme, used by the browser, such as `http://localhost:3100`.
+
+Use an independent 32-byte hexadecimal encryption key (64 hex characters) for `MFA_ENCRYPTION_KEY`. Set `MEDIA_STORAGE_PATH` to an absolute, private, writable directory outside `public/`. Docker defaults to `/app/media` on a persistent named volume; custom container paths need matching ownership for the `node` user.
 
 Apply migrations to the database named in `DATABASE_URL`, then start the development server:
 
@@ -33,6 +35,7 @@ These steps prepare a deployment; they do not configure a VPS, DNS, firewall, or
 
 1. Copy `.env.example` to `.env` and restrict access to the operator (for example, `chmod 600 .env`). Set a unique `POSTGRES_PASSWORD` using letters and digits only, then put the same value in the `DATABASE_URL` password portion. The database hostname in that URL must be `db`, for example `postgresql://network_health:<password>@db:5432/network_health`.
 2. Set independent random values of at least 32 characters for `SESSION_SECRET` and `AUTH_RATE_LIMIT_SECRET`. Set `APP_ORIGIN` to the exact public HTTPS origin with no trailing slash, for example `https://example.com`. Keep `AUTH_TRUST_PROXY=false` unless the trusted reverse proxy overwrites `X-Forwarded-For` with the actual client address.
+   Set `MFA_ENCRYPTION_KEY` to an independent 64-character hex key. The default media volume path is `/app/media`; include this volume in backups.
 3. Before first serving traffic, build the migration image and apply the checked-in migrations to the database configured by `DATABASE_URL`:
 
    ```sh
@@ -69,3 +72,19 @@ These steps prepare a deployment; they do not configure a VPS, DNS, firewall, or
 The application performs origin checks for browser mutations in production and limits authentication attempts using database-backed windows. When `AUTH_TRUST_PROXY=true`, the app uses the forwarded client address, so only enable it behind a proxy that overwrites the header. Expired sessions, invitations, and rate-limit rows need a scheduled retention task. There is no database readiness endpoint yet; monitor PostgreSQL and the app separately.
 
 The Docker image uses Node 22 slim and Next standalone output. Fonts are bundled locally. Container execution, reverse-proxy/TLS configuration, secret rotation, backup restoration, and VPS behavior still need verification in the target environment. This starter is not a production security certification or a clinical system approval.
+
+## Onboarding and publication
+
+A public application records public/legal names, contact details and explicit consent version. It creates only a pending application. Save the one-time displayed private edit capability; it grants status access and allows rejected/request-changes applications to be corrected using the same application identity and email. It is not stored in the browser and there is no email-based recovery for a lost capability in this milestone.
+
+After password login, a new platform administrator enters a restricted enrollment state. Add the displayed key to a TOTP authenticator (SHA-1, six digits, 30-second period), confirm its code, and store the eight displayed recovery codes privately. Each recovery code is consumed once; a used TOTP period cannot be reused. Subsequent administrator logins require TOTP or a recovery code. Enrollment/review secrets never belong in logs.
+
+Reviewing an application can approve, reject with a reason, or request changes. Approval creates a pending-setup clinic and a seven-day owner invitation; the administrator can revoke that invitation. The invited email and role cannot be changed by the recipient. Owner acceptance activates clinic membership, while the public profile remains a draft.
+
+The owner manages profile fields, the main branch and images from the clinic workspace. Save a draft or submit it for review. Existing active clinics also migrate to draft and need an explicit publication review. Editing a published profile withdraws it until it is reviewed again. Only the administrator may publish profiles or record genuinely verified attributes. Ordinary statements in languages/amenities are labeled as clinic claims.
+
+Images are decoded and re-encoded server-side, with EXIF removed, a 5 MiB file limit, 20-file/50 MiB clinic quota and 30 mutations per clinic per 15 minutes. Replacement is transactional and returns to pending review. Private previews require the owner or an MFA-verified administrator. Public image reads require approval, matching clinic ID, active clinic status and published profile status on every request; there is no public storage-key route. Persistent storage uses opaque names, is independent of the site's domain, and cleans incomplete/orphan uploads older than one hour on subsequent storage activity.
+
+## Automated checks
+
+`npm test` runs the app suite, including disposable PostgreSQL/PGlite integration databases with all checked-in migrations. Integration tests refuse external `DATABASE_URL`/`TEST_DATABASE_URL` values and never target the development database. `npx drizzle-kit check`, `npm run lint`, and `npm run build` validate migration metadata, source and the production build. Container/runtime deployment and browser image-cropping interactions still need target-environment checks.

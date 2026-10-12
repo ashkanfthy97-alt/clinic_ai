@@ -11,7 +11,11 @@ services:
       SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in .env}
       AUTH_RATE_LIMIT_SECRET: ${AUTH_RATE_LIMIT_SECRET:?Set AUTH_RATE_LIMIT_SECRET in .env}
       AUTH_TRUST_PROXY: ${AUTH_TRUST_PROXY:-false}
+      MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:?Set MFA_ENCRYPTION_KEY in .env}
+      MEDIA_STORAGE_PATH: ${MEDIA_STORAGE_PATH:-/app/media}
       APP_ORIGIN: ${APP_ORIGIN:?Set APP_ORIGIN in .env}
+    volumes:
+      - media_data:${MEDIA_STORAGE_PATH:-/app/media}
     ports:
       - "127.0.0.1:3100:3000"
     depends_on:
@@ -56,3 +60,4 @@ services:
 
 volumes:
   postgres_data:
+  media_data:

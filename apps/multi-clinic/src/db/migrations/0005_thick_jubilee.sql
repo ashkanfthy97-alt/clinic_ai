@@ -1,0 +1,2 @@
+ALTER TABLE "clinic_branches" ADD COLUMN "is_profile_branch" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX "clinic_branches_profile_branch_unique" ON "clinic_branches" USING btree ("clinic_id") WHERE "clinic_branches"."is_profile_branch" = true;

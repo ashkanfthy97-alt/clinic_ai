@@ -29,6 +29,20 @@
       "when": 1791808575038,
       "tag": "0003_great_red_shift",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1791810146972,
+      "tag": "0004_blue_darkhawk",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1791812108110,
+      "tag": "0005_thick_jubilee",
+      "breakpoints": true
     }
   ]
 }

@@ -1,7 +1,13 @@
 import "server-only";
-import { and, eq } from "drizzle-orm";
+import { and, eq, gt, isNull } from "drizzle-orm";
 import { db } from "@/db/client";
-import { clinicMemberships, clinics } from "@/db/schema";
+import {
+  adminMfa,
+  clinicMemberships,
+  clinics,
+  sessions,
+  users,
+} from "@/db/schema";
 import type { ClinicMembershipRole } from "@/db/schema";
 import { getCurrentUser } from "./session";
 
@@ -24,26 +30,41 @@ export type AuthorizedClinicScope = {
 
 export type PlatformAdminContext = {
   readonly userId: string;
+  readonly sessionId: string;
   readonly [adminBrand]: true;
 };
 
 export async function requirePlatformAdmin(): Promise<PlatformAdminContext> {
   const user = await getCurrentUser();
-  if (!user || user.platformRole !== "platform_admin") throw new AuthorizationError();
-  return { userId: user.id, [adminBrand]: true };
+  if (!user || user.platformRole !== "platform_admin")
+    throw new AuthorizationError();
+  const actor = {
+    userId: user.id,
+    sessionId: user.sessionId,
+    [adminBrand]: true as const,
+  };
+  await assertPlatformAdmin(actor);
+  return actor;
 }
 
 export async function requireClinicMembership(
   clinicId: string,
   allowedRoles: readonly ClinicMembershipRole[],
 ): Promise<AuthorizedClinicScope> {
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(clinicId)) {
+  if (
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      clinicId,
+    )
+  ) {
     throw new AuthorizationError();
   }
   const user = await getCurrentUser();
   if (!user) throw new AuthorizationError();
   const [membership] = await db
-    .select({ clinicId: clinicMemberships.clinicId, role: clinicMemberships.role })
+    .select({
+      clinicId: clinicMemberships.clinicId,
+      role: clinicMemberships.role,
+    })
     .from(clinicMemberships)
     .innerJoin(clinics, eq(clinics.id, clinicMemberships.clinicId))
     .where(
@@ -55,6 +76,36 @@ export async function requireClinicMembership(
       ),
     )
     .limit(1);
-  if (!membership || !allowedRoles.includes(membership.role)) throw new AuthorizationError();
-  return { clinicId: membership.clinicId, userId: user.id, role: membership.role, [scopeBrand]: true };
+  if (!membership || !allowedRoles.includes(membership.role))
+    throw new AuthorizationError();
+  return {
+    clinicId: membership.clinicId,
+    userId: user.id,
+    role: membership.role,
+    [scopeBrand]: true,
+  };
+}
+
+export async function assertPlatformAdmin(actor: PlatformAdminContext) {
+  const [allowed] = await db
+    .select({ id: users.id })
+    .from(users)
+    .innerJoin(
+      sessions,
+      and(eq(sessions.userId, users.id), eq(sessions.id, actor.sessionId)),
+    )
+    .innerJoin(adminMfa, eq(adminMfa.userId, users.id))
+    .where(
+      and(
+        eq(users.id, actor.userId),
+        eq(users.platformRole, "platform_admin"),
+        isNull(users.disabledAt),
+        isNull(sessions.revokedAt),
+        gt(sessions.expiresAt, new Date()),
+        gt(sessions.mfaVerifiedAt, new Date(Date.now() - 12 * 60 * 60 * 1000)),
+        gt(adminMfa.enabledAt, new Date(0)),
+      ),
+    )
+    .limit(1);
+  if (!allowed) throw new AuthorizationError();
 }

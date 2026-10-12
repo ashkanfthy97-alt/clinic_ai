@@ -2,10 +2,20 @@ import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { db } from "@/db/client";
 import { users } from "@/db/schema";
+import { consumeMfaCode, isMfaEnrolled } from "@/lib/auth/mfa";
 import { createSession, sessionCookieName } from "@/lib/auth/session";
-import { canAttemptLoginFromRequest, recordLoginFailure } from "@/lib/auth/rate-limit";
+import {
+  canAttemptLoginFromRequest,
+  recordLoginFailure,
+} from "@/lib/auth/rate-limit";
 import { verifyPassword } from "@/lib/auth/password";
-import { boundedText, genericFailure, isSameOriginMutation, normalizeEmail, readJsonObject } from "@/lib/http";
+import {
+  boundedText,
+  genericFailure,
+  isSameOriginMutation,
+  normalizeEmail,
+  readJsonObject,
+} from "@/lib/http";
 
 export const runtime = "nodejs";
 
@@ -17,16 +27,37 @@ export async function POST(request: Request) {
   if (!body || !email || !password) return genericFailure();
 
   try {
-    if (!(await canAttemptLoginFromRequest(request))) return genericFailure(429);
-    const [user] = await db.select().from(users).where(eq(users.email, email)).limit(1);
-    const passwordMatches = await verifyPassword(password, user?.passwordHash ?? null);
+    if (!(await canAttemptLoginFromRequest(request)))
+      return genericFailure(429);
+    const [user] = await db
+      .select()
+      .from(users)
+      .where(eq(users.email, email))
+      .limit(1);
+    const passwordMatches = await verifyPassword(
+      password,
+      user?.passwordHash ?? null,
+    );
     if (!user || user.disabledAt || !passwordMatches) {
       const withinFailureLimit = await recordLoginFailure(email);
       return genericFailure(withinFailureLimit ? 401 : 429);
     }
 
-    const session = await createSession(user.id);
-    const response = NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
+    let mfaVerified = false;
+    if (
+      user.platformRole === "platform_admin" &&
+      (await isMfaEnrolled(user.id))
+    ) {
+      const code = boundedText(body.code, 64);
+      if (!(await consumeMfaCode(user.id, code ?? "")))
+        return genericFailure(401);
+      mfaVerified = true;
+    }
+    const session = await createSession(user.id, mfaVerified);
+    const response = NextResponse.json(
+      { ok: true },
+      { headers: { "Cache-Control": "no-store" } },
+    );
     response.cookies.set(sessionCookieName(), session.token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
