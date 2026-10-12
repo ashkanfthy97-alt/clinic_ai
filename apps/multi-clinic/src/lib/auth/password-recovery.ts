@@ -46,7 +46,7 @@ export async function requestPasswordRecovery(
         isNull(users.disabledAt),
         eq(users.platformRole, "member"),
         eq(clinicMemberships.active, true),
-        inArray(clinicMemberships.role, ["owner", "doctor", "receptionist"]),
+        inArray(clinicMemberships.role, ["owner", "manager", "doctor", "receptionist"]),
       ),
     )
     .limit(1);

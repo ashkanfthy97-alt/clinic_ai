@@ -43,6 +43,13 @@
       "when": 1791812108110,
       "tag": "0005_thick_jubilee",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1791814008472,
+      "tag": "0006_friendly_doctor_strange",
+      "breakpoints": true
     }
   ]
 }

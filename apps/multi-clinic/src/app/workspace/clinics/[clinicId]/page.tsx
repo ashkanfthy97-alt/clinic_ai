@@ -7,10 +7,12 @@ import {
 } from "@/lib/auth/authorization";
 import { getClinicForMember, listClinicMembers } from "@/lib/tenancy/queries";
 import { ApiForm } from "@/components/api-form";
+import { listStaffInvitations } from "@/lib/clinics/operations";
 
 export const dynamic = "force-dynamic";
 const labels = {
-  owner: "مدیر کلینیک",
+  owner: "مالک کلینیک",
+  manager: "مدیر کلینیک",
   doctor: "پزشک",
   receptionist: "پذیرش",
   patient: "عضو",
@@ -28,6 +30,7 @@ export default async function ClinicWorkspacePage({
   try {
     scope = await requireClinicMembership(clinicId, [
       "owner",
+      "manager",
       "doctor",
       "receptionist",
     ]);
@@ -38,6 +41,8 @@ export default async function ClinicWorkspacePage({
   const clinic = await getClinicForMember(scope);
   if (!clinic) redirect("/access-denied");
   const members = scope.role === "owner" ? await listClinicMembers(scope) : [];
+  const invitations =
+    scope.role === "owner" ? await listStaffInvitations(scope) : [];
   return (
     <section className="wrap page-section">
       <p className="eyebrow">فضای {labels[scope.role]}</p>
@@ -45,6 +50,22 @@ export default async function ClinicWorkspacePage({
       <p>
         {user.displayName}، دسترسی شما: {labels[scope.role]}
       </p>
+      <nav aria-label="عملیات کلینیک">
+        {[
+          { path: "branches", label: "شعبه‌ها" },
+          { path: "practitioners", label: "پزشکان" },
+          { path: "services", label: "خدمات" },
+          { path: "schedules", label: "برنامه و زمان آزاد" },
+        ].map((item) => (
+          <Link
+            key={item.path}
+            className="button secondary"
+            href={`/workspace/clinics/${clinicId}/${item.path}`}
+          >
+            {item.label}
+          </Link>
+        ))}
+      </nav>
       <article className="entry-card">
         <h2>اطلاعات کلینیک شما</h2>
         <p>{clinic.treatmentCategory}</p>
@@ -62,7 +83,7 @@ export default async function ClinicWorkspacePage({
         <div className="card-grid">
           <article className="entry-card">
             <h2>دعوت همکار</h2>
-            <p>فقط پزشک یا پذیرش را برای همین کلینیک دعوت کنید.</p>
+            <p>مدیر، پزشک یا پذیرش را برای همین کلینیک دعوت کنید.</p>
             <ApiForm
               endpoint={`/api/clinics/${scope.clinicId}/staff-invitations`}
               submitLabel="ساخت دعوت"
@@ -82,6 +103,7 @@ export default async function ClinicWorkspacePage({
                   type: "select",
                   required: true,
                   options: [
+                    { value: "manager", label: "مدیر" },
                     { value: "doctor", label: "پزشک" },
                     { value: "receptionist", label: "پذیرش" },
                   ],
@@ -100,6 +122,16 @@ export default async function ClinicWorkspacePage({
                       {labels[member.role]} ·{" "}
                       {member.active ? "فعال" : "غیرفعال"}
                     </span>
+                    {member.active &&
+                      member.role !== "owner" &&
+                      member.role !== "patient" && (
+                        <ApiForm
+                          endpoint={`/api/clinics/${clinicId}/operations/memberships`}
+                          submitLabel="غیرفعال‌کردن عضویت"
+                          fixedValues={{ userId: member.userId }}
+                          refresh
+                        />
+                      )}
                   </li>
                 ))}
               </ul>
@@ -107,13 +139,35 @@ export default async function ClinicWorkspacePage({
               <p>عضوی وجود ندارد.</p>
             )}
           </article>
+          <article className="entry-card">
+            <h2>دعوت‌های کارکنان</h2>
+            {invitations.length ? (
+              invitations.map((invite) => (
+                <div key={invite.id}>
+                  <p dir="ltr">{invite.email}</p>
+                  <p>
+                    {labels[invite.role]} ·{" "}
+                    {invite.expiresAt.toLocaleDateString("fa-IR")}
+                  </p>
+                  <ApiForm
+                    endpoint={`/api/clinics/${clinicId}/operations/invitations`}
+                    submitLabel="لغو دعوت"
+                    fixedValues={{ inviteId: invite.id }}
+                    refresh
+                  />
+                </div>
+              ))
+            ) : (
+              <p>دعوت فعالی وجود ندارد.</p>
+            )}
+          </article>
         </div>
       ) : (
         <div className="empty-state">
-          <h2>فضای همکاری در حال تکمیل است</h2>
+          <h2>برنامه و خدمات کلینیک</h2>
           <p>
-            این نسخه فقط اطلاعات پایه کلینیک شما را نمایش می‌دهد. پرونده، نوبت و
-            خدمات بالینی فعال نیست.
+            برنامه و خدمات مجاز را از پیوندهای بالای صفحه ببینید. پزشک فقط
+            برنامه خود را تغییر می‌دهد؛ پذیرش دسترسی مشاهده دارد.
           </p>
         </div>
       )}

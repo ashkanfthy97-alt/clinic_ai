@@ -2,9 +2,19 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { clinicMemberships, clinics, users } from "@/db/schema";
-import type { AuthorizedClinicScope } from "@/lib/auth/authorization";
+import {
+  assertClinicScope,
+  type AuthorizedClinicScope,
+} from "@/lib/auth/authorization";
 
 export async function getClinicForMember(scope: AuthorizedClinicScope) {
+  await assertClinicScope(scope, [
+    "owner",
+    "manager",
+    "doctor",
+    "receptionist",
+    "patient",
+  ]);
   const [clinic] = await db
     .select({
       id: clinics.id,
@@ -31,7 +41,7 @@ export async function getClinicForMember(scope: AuthorizedClinicScope) {
 }
 
 export async function listClinicMembers(scope: AuthorizedClinicScope) {
-  if (scope.role !== "owner") return [];
+  await assertClinicScope(scope, ["owner", "manager"]);
   return db
     .select({
       userId: users.id,

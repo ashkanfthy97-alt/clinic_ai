@@ -25,6 +25,7 @@ export type AuthorizedClinicScope = {
   readonly clinicId: string;
   readonly userId: string;
   readonly role: ClinicMembershipRole;
+  readonly sessionId: string;
   readonly [scopeBrand]: true;
 };
 
@@ -82,8 +83,50 @@ export async function requireClinicMembership(
     clinicId: membership.clinicId,
     userId: user.id,
     role: membership.role,
+    sessionId: user.sessionId,
     [scopeBrand]: true,
   };
+}
+
+// Scopes are capabilities, but never cache membership/session authority across operations.
+export async function assertClinicScope(
+  scope: AuthorizedClinicScope,
+  allowedRoles: readonly ClinicMembershipRole[],
+  connection: Pick<typeof db, "select"> = db,
+  lock = false,
+) {
+  if (scope[scopeBrand] !== true || !allowedRoles.includes(scope.role))
+    throw new AuthorizationError();
+  const query = connection
+    .select({ role: clinicMemberships.role })
+    .from(clinicMemberships)
+    .innerJoin(clinics, eq(clinics.id, clinicMemberships.clinicId))
+    .innerJoin(users, eq(users.id, clinicMemberships.userId))
+    .innerJoin(
+      sessions,
+      and(eq(sessions.userId, users.id), eq(sessions.id, scope.sessionId)),
+    )
+    .where(
+      and(
+        eq(clinicMemberships.clinicId, scope.clinicId),
+        eq(clinicMemberships.userId, scope.userId),
+        eq(clinicMemberships.active, true),
+        eq(clinics.status, "active"),
+        isNull(users.disabledAt),
+        isNull(sessions.revokedAt),
+        gt(sessions.expiresAt, new Date()),
+      ),
+    )
+    .limit(1);
+  const [membership] = await (lock
+    ? query.for("update", { of: clinicMemberships })
+    : query);
+  if (
+    !membership ||
+    membership.role !== scope.role ||
+    !allowedRoles.includes(membership.role)
+  )
+    throw new AuthorizationError();
 }
 
 export async function assertPlatformAdmin(actor: PlatformAdminContext) {

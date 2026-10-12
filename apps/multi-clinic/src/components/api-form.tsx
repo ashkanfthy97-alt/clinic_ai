@@ -6,7 +6,16 @@ import { useRouter } from "next/navigation";
 export type FormField = {
   name: string;
   label: string;
-  type?: "text" | "email" | "password" | "textarea" | "select" | "checkboxes";
+  type?:
+    | "text"
+    | "email"
+    | "password"
+    | "textarea"
+    | "select"
+    | "checkboxes"
+    | "time"
+    | "number"
+    | "datetime-local";
   required?: boolean;
   maxLength?: number;
   minLength?: number;
@@ -123,6 +132,9 @@ export function ApiForm({
                     type="checkbox"
                     name={field.name}
                     value={option.value}
+                    defaultChecked={field.value
+                      ?.split(",")
+                      .includes(option.value)}
                     disabled={pending || completed}
                   />
                   {option.label}

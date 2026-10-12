@@ -1,6 +1,7 @@
 import {
   boolean,
   check,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -31,12 +32,14 @@ export const clinicApplicationStatusEnum = pgEnum("clinic_application_status", [
 ]);
 export const clinicMembershipRoleEnum = pgEnum("clinic_membership_role", [
   "owner",
+  "manager",
   "doctor",
   "receptionist",
   "patient",
 ]);
 export const staffInviteRoleEnum = pgEnum("staff_invite_role", [
   "owner",
+  "manager",
   "doctor",
   "receptionist",
 ]);
@@ -142,8 +145,18 @@ export const clinicBranches = pgTable(
     timeZone: text("time_zone").notNull().default("Asia/Tehran"),
     isPublished: boolean("is_published").notNull().default(false),
     isProfileBranch: boolean("is_profile_branch").notNull().default(false),
+    active: boolean("active").notNull().default(true),
+    phone: text("phone"),
+    accessibility: jsonb("accessibility")
+      .$type<string[]>()
+      .notNull()
+      .default([]),
   },
   (table) => [
+    uniqueIndex("clinic_branches_clinic_id_unique").on(
+      table.clinicId,
+      table.id,
+    ),
     uniqueIndex("clinic_branches_profile_branch_unique")
       .on(table.clinicId)
       .where(sql`${table.isProfileBranch} = true`),
@@ -418,7 +431,212 @@ export const clinicMedia = pgTable(
   ],
 );
 
+export const serviceStatusEnum = pgEnum("service_status", [
+  "draft",
+  "published",
+  "paused",
+  "archived",
+]);
+export const clinicPractitioners = pgTable(
+  "clinic_practitioners",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    clinicId: uuid("clinic_id")
+      .notNull()
+      .references(() => clinics.id),
+    userId: uuid("user_id").references(() => users.id),
+    displayName: text("display_name").notNull(),
+    specialty: text("specialty").notNull(),
+    biography: text("biography"),
+    languages: jsonb("languages").$type<string[]>().notNull().default([]),
+    active: boolean("active").notNull().default(true),
+    credentialVerified: boolean("credential_verified").notNull().default(false),
+  },
+  (t) => [
+    uniqueIndex("clinic_practitioners_clinic_id_unique").on(t.clinicId, t.id),
+    uniqueIndex("clinic_practitioners_clinic_user_unique").on(
+      t.clinicId,
+      t.userId,
+    ),
+    check(
+      "clinic_practitioners_name_check",
+      sql`length(trim(${t.displayName})) > 0`,
+    ),
+  ],
+);
+export const services = pgTable(
+  "services",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    clinicId: uuid("clinic_id")
+      .notNull()
+      .references(() => clinics.id),
+    name: text("name").notNull(),
+    category: text("category").notNull().default("عمومی"),
+    description: text("description"),
+    durationMinutes: integer("duration_minutes").notNull(),
+    priceAmount: integer("price_amount"),
+    currency: text("currency").notNull().default("IRR"),
+    minimumNoticeMinutes: integer("minimum_notice_minutes")
+      .notNull()
+      .default(0),
+    bufferMinutes: integer("buffer_minutes").notNull().default(0),
+    maximumAdvanceDays: integer("maximum_advance_days").notNull().default(90),
+    bookingPolicy: text("booking_policy").notNull(),
+    cancellationPolicy: text("cancellation_policy").notNull(),
+    status: serviceStatusEnum("status").notNull().default("draft"),
+  },
+  (t) => [
+    uniqueIndex("services_clinic_id_unique").on(t.clinicId, t.id),
+    check(
+      "services_bounds_check",
+      sql`${t.durationMinutes} BETWEEN 5 AND 480 AND ${t.bufferMinutes} BETWEEN 0 AND 240 AND ${t.minimumNoticeMinutes} BETWEEN 0 AND 129600 AND ${t.maximumAdvanceDays} BETWEEN 1 AND 90 AND (${t.priceAmount} IS NULL OR ${t.priceAmount} >= 0)`,
+    ),
+    check(
+      "services_text_check",
+      sql`length(trim(${t.name})) > 0 AND length(trim(${t.bookingPolicy})) > 0 AND length(trim(${t.cancellationPolicy})) > 0`,
+    ),
+  ],
+);
+export const practitionerBranches = pgTable(
+  "practitioner_branches",
+  {
+    clinicId: uuid("clinic_id").notNull(),
+    practitionerId: uuid("practitioner_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.clinicId, t.practitionerId, t.branchId] }),
+    foreignKey({
+      columns: [t.clinicId, t.practitionerId],
+      foreignColumns: [clinicPractitioners.clinicId, clinicPractitioners.id],
+    }),
+    foreignKey({
+      columns: [t.clinicId, t.branchId],
+      foreignColumns: [clinicBranches.clinicId, clinicBranches.id],
+    }),
+  ],
+);
+export const serviceBranches = pgTable(
+  "service_branches",
+  {
+    clinicId: uuid("clinic_id").notNull(),
+    serviceId: uuid("service_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.clinicId, t.serviceId, t.branchId] }),
+    foreignKey({
+      columns: [t.clinicId, t.serviceId],
+      foreignColumns: [services.clinicId, services.id],
+    }),
+    foreignKey({
+      columns: [t.clinicId, t.branchId],
+      foreignColumns: [clinicBranches.clinicId, clinicBranches.id],
+    }),
+  ],
+);
+export const servicePractitioners = pgTable(
+  "service_practitioners",
+  {
+    clinicId: uuid("clinic_id").notNull(),
+    serviceId: uuid("service_id").notNull(),
+    practitionerId: uuid("practitioner_id").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.clinicId, t.serviceId, t.practitionerId] }),
+    foreignKey({
+      columns: [t.clinicId, t.serviceId],
+      foreignColumns: [services.clinicId, services.id],
+    }),
+    foreignKey({
+      columns: [t.clinicId, t.practitionerId],
+      foreignColumns: [clinicPractitioners.clinicId, clinicPractitioners.id],
+    }),
+  ],
+);
+export const weeklySchedules = pgTable(
+  "weekly_schedules",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    clinicId: uuid("clinic_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+    practitionerId: uuid("practitioner_id"),
+    weekday: integer("weekday").notNull(),
+    startMinute: integer("start_minute").notNull(),
+    endMinute: integer("end_minute").notNull(),
+    breaks: jsonb("breaks")
+      .$type<Array<{ startMinute: number; endMinute: number }>>()
+      .notNull()
+      .default([]),
+    capacity: integer("capacity").notNull().default(1),
+    active: boolean("active").notNull().default(true),
+  },
+  (t) => [
+    foreignKey({
+      columns: [t.clinicId, t.branchId],
+      foreignColumns: [clinicBranches.clinicId, clinicBranches.id],
+    }),
+    foreignKey({
+      columns: [t.clinicId, t.practitionerId],
+      foreignColumns: [clinicPractitioners.clinicId, clinicPractitioners.id],
+    }),
+    index("weekly_schedules_scope_idx").on(
+      t.clinicId,
+      t.branchId,
+      t.practitionerId,
+    ),
+    check(
+      "weekly_schedules_bounds_check",
+      sql`${t.weekday} BETWEEN 0 AND 6 AND ${t.startMinute} BETWEEN 0 AND 1439 AND ${t.endMinute} > ${t.startMinute} AND ${t.endMinute} <= 2880 AND ${t.endMinute} - ${t.startMinute} <= 1440 AND ${t.capacity} = 1`,
+    ),
+  ],
+);
+export const scheduleExceptions = pgTable(
+  "schedule_exceptions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    clinicId: uuid("clinic_id").notNull(),
+    branchId: uuid("branch_id").notNull(),
+    practitionerId: uuid("practitioner_id"),
+    kind: text("kind").notNull(),
+    from: timestamp("from_at", { withTimezone: true }).notNull(),
+    through: timestamp("through_at", { withTimezone: true }).notNull(),
+    reason: text("reason").notNull(),
+    createdByUserId: uuid("created_by_user_id")
+      .notNull()
+      .references(() => users.id),
+  },
+  (t) => [
+    foreignKey({
+      columns: [t.clinicId, t.branchId],
+      foreignColumns: [clinicBranches.clinicId, clinicBranches.id],
+    }),
+    foreignKey({
+      columns: [t.clinicId, t.practitionerId],
+      foreignColumns: [clinicPractitioners.clinicId, clinicPractitioners.id],
+    }),
+    index("schedule_exceptions_scope_time_idx").on(
+      t.clinicId,
+      t.branchId,
+      t.from,
+      t.through,
+    ),
+    check(
+      "schedule_exceptions_bounds_check",
+      sql`${t.through} > ${t.from} AND ${t.kind} IN ('closed','leave','block') AND length(trim(${t.reason})) > 0 AND (${t.kind} <> 'leave' OR ${t.practitionerId} IS NOT NULL)`,
+    ),
+  ],
+);
+
 export const schema = {
+  clinicPractitioners,
+  services,
+  practitionerBranches,
+  serviceBranches,
+  servicePractitioners,
+  weeklySchedules,
+  scheduleExceptions,
   adminMfa,
   passwordRecoveryTokens,
   clinicMedia,

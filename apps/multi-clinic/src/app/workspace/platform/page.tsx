@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { getPageUser } from "@/lib/auth/page-user";
 import { listPendingApplications } from "@/lib/platform/applications";
 import { ApiForm } from "@/components/api-form";
+import { listPractitionerReviews } from "@/lib/clinics/operations";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +15,7 @@ export default async function PlatformWorkspacePage() {
   if (!user.mfaVerified) redirect("/workspace/platform/security");
   const reviews = await listPlatformReviews();
   const applications = await listPendingApplications();
+  const practitioners = await listPractitionerReviews();
   return (
     <section className="wrap page-section">
       <p className="eyebrow">مدیریت پلتفرم</p>
@@ -207,6 +209,32 @@ export default async function PlatformWorkspacePage() {
         ))}
       </div>
       {!reviews.media.length && <p>تصویری در انتظار بازبینی نیست.</p>}
+      <h2>بازبینی مدرک پزشکان</h2>
+      <p>
+        فقط پس از بررسی واقعی هویت و مدرک، تأیید را ثبت کنید. تغییر نام، تخصص یا
+        حساب پزشک تأیید را برمی‌دارد.
+      </p>
+      <div className="card-grid">
+        {practitioners.map((p) => (
+          <article className="entry-card" key={p.id}>
+            <h3>{p.displayName}</h3>
+            <p>
+              {p.specialty} ·{" "}
+              {p.credentialVerified ? "مدرک بررسی شده" : "نیازمند بررسی"}
+            </p>
+            <ApiForm
+              endpoint={`/api/platform/clinics/${p.clinicId}/practitioners/${p.id}/review`}
+              submitLabel={
+                p.credentialVerified
+                  ? "برداشتن تأیید مدرک"
+                  : "تأیید مدرک پس از بررسی"
+              }
+              fixedValues={{ verified: String(!p.credentialVerified) }}
+              refresh
+            />
+          </article>
+        ))}
+      </div>
       <h2>دعوت‌های مالک قابل لغو</h2>
       <div className="card-grid">
         {reviews.invites.map((invite) => (
