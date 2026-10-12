@@ -27,8 +27,6 @@ export function PublicSearchForm({ query = "" }: { query?: string }) {
   }, []);
   return <form action="/clinics" method="get" role="search" className="public-search" onSubmit={(event) => {
     if (!navigator.onLine) { event.preventDefault(); return; }
-    const value = new FormData(event.currentTarget).get("q")?.toString().trim();
-    if (!value) { const input = event.currentTarget.elements.namedItem("q") as HTMLInputElement; input.disabled = true; }
     setSubmitting(true);
   }}>
     <label htmlFor="public-search">نام کلینیک یا ساختمان پزشکان</label>

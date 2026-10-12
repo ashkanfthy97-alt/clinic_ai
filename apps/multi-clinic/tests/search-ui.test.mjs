@@ -11,3 +11,31 @@ test('search-ui: home exposes labeled GET search, keyboard submit, and length li
   assert.match(html, /maxLength="120"/);
   assert.match(html, /type="submit"/);
 });
+
+test('search-ui: blank submit leaves the field enabled for return navigation', () => {
+  const script = `
+    const React = require('react');
+    const { renderToStaticMarkup } = require('react-dom/server');
+    const runtime = require('react/jsx-runtime');
+    let submit;
+    for (const name of ['jsx', 'jsxs']) {
+      const original = runtime[name];
+      runtime[name] = (type, props, ...rest) => {
+        if (type === 'form' && props.action === '/clinics') submit = props.onSubmit;
+        return original(type, props, ...rest);
+      };
+    }
+    const { PublicSearchForm } = require('./src/components/public-search.tsx');
+    renderToStaticMarkup(React.createElement(PublicSearchForm));
+    if (!submit) throw new Error('No production submit handler captured');
+    Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true });
+    globalThis.FormData = class { get() { return ''; } };
+    const field = { disabled: false };
+    let prevented = false;
+    submit({ currentTarget: { elements: { namedItem: () => field } }, preventDefault() { prevented = true; } });
+    console.log(JSON.stringify({ disabled: field.disabled, prevented }));
+  `;
+  const result = JSON.parse(execFileSync(process.execPath, ['--import', 'tsx', '-e', script], { encoding: 'utf8', env: { ...process.env, NODE_OPTIONS: '' } }));
+  assert.equal(result.disabled, false, 'blank search must not leave the input disabled across browser Back');
+  assert.equal(result.prevented, false, 'blank search must retain native GET navigation');
+});
