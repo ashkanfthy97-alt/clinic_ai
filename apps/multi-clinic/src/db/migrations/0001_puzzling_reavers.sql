@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "users_single_platform_admin_unique" ON "users" USING btree ("platform_role") WHERE "users"."platform_role" = 'platform_admin';
