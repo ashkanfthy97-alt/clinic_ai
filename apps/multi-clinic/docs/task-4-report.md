@@ -10,10 +10,14 @@
 
 ## Validation
 
-- `npm test`: 35 passed, 0 failed.
+- `npm test`: 35 passed, 0 failed, including the proposal-replacement, race-close rollback, and successful conversion regression.
 - `npm run lint`: passed.
 - `npx drizzle-kit check`: passed.
 - `npm run build`: passed, including Next.js production compilation and TypeScript validation.
+
+## Proposal acceptance race fix
+
+The patient workspace now receives a fingerprint for the exact proposal displayed and sends it when accepting. Acceptance locks the patient-owned request, checks that fingerprint, creates the appointment and conditionally converts the request inside one transaction. If reception closes or replaces the proposal at conversion time, the transaction aborts and leaves no appointment behind.
 
 ## Verification limitation
 

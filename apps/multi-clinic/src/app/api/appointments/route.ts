@@ -2,7 +2,7 @@ import { asc, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { db } from "@/db/client";
 import { appointmentRequests, appointments, clinicBranches, clinicPractitioners, clinics, services } from "@/db/schema";
-import { createOnlineBooking, BookingError } from "@/lib/appointments/booking";
+import { appointmentProposalFingerprint, createOnlineBooking, BookingError } from "@/lib/appointments/booking";
 import { patientSessionCookieName, resolvePatientSession } from "@/lib/patients/session";
 import { genericFailure, isSameOriginMutation, readJsonObject } from "@/lib/http";
 export const runtime = "nodejs";
@@ -19,7 +19,8 @@ export async function GET(request: Request) {
       .from(appointments).innerJoin(clinics, eq(clinics.id, appointments.clinicId)).innerJoin(clinicBranches, eq(clinicBranches.id, appointments.branchId)).innerJoin(clinicPractitioners, eq(clinicPractitioners.id, appointments.practitionerId)).innerJoin(services, eq(services.id, appointments.serviceId)).where(eq(appointments.patientId, identity.id)).orderBy(asc(appointments.startsAt)).limit(100);
     const now = Date.now();
     const appointmentItems = rows.map((row) => ({ ...row, canCancel: ["confirmed", "pending_confirmation"].includes(row.status) && row.startsAt.getTime() - now >= row.patientCancellationHours * 60 * 60_000 }));
-    const requests = await db.select({ id: appointmentRequests.id, status: appointmentRequests.status, preferredTimes: appointmentRequests.preferredTimes, createdAt: appointmentRequests.createdAt, clinicName: clinics.name, branchName: clinicBranches.name, proposedPractitionerId: appointmentRequests.proposedPractitionerId, proposedStartsAt: appointmentRequests.proposedStartsAt, serviceId: appointmentRequests.serviceId }).from(appointmentRequests).innerJoin(clinics, eq(clinics.id, appointmentRequests.clinicId)).innerJoin(clinicBranches, eq(clinicBranches.id, appointmentRequests.branchId)).where(eq(appointmentRequests.patientId, identity.id)).orderBy(asc(appointmentRequests.createdAt)).limit(100);
+    const requestRows = await db.select({ id: appointmentRequests.id, clinicId: appointmentRequests.clinicId, branchId: appointmentRequests.branchId, serviceId: appointmentRequests.serviceId, consentVersion: appointmentRequests.consentVersion, status: appointmentRequests.status, preferredTimes: appointmentRequests.preferredTimes, createdAt: appointmentRequests.createdAt, clinicName: clinics.name, branchName: clinicBranches.name, proposedPractitionerId: appointmentRequests.proposedPractitionerId, proposedStartsAt: appointmentRequests.proposedStartsAt }).from(appointmentRequests).innerJoin(clinics, eq(clinics.id, appointmentRequests.clinicId)).innerJoin(clinicBranches, eq(clinicBranches.id, appointmentRequests.branchId)).where(eq(appointmentRequests.patientId, identity.id)).orderBy(asc(appointmentRequests.createdAt)).limit(100);
+    const requests = requestRows.map((row) => ({ ...row, proposalFingerprint: appointmentProposalFingerprint(row) }));
     return NextResponse.json({ appointments: appointmentItems, requests }, { headers: { "Cache-Control": "no-store" } });
   } catch { return genericFailure(503); }
 }

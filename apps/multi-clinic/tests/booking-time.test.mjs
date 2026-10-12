@@ -40,5 +40,37 @@ test("verified patient books once per Tehran date; contact requests never consum
   assert.equal(result.status, "new");
   assert.equal(result.confirmed, false);
   assert.equal((await f.d.query("SELECT count(*)::int AS n FROM appointments")).rows[0].n, 1);
+  const identity = await phone.getOrCreatePatient("09123456786");
+  const proposal = await booking.createAppointmentRequest({ clinicId:f.a, branchId:f.branchA, serviceId, mobile:"09123456786", preferredTimes:["یکشنبه صبح"], privacyConsent:true, consentVersion:"privacy-2026-01" });
+  const proposedStartsAt = new Date("2026-10-18T07:00:00.000Z");
+  await f.d.query("UPDATE appointment_requests SET status='slot_proposed', proposed_practitioner_id=$1, proposed_starts_at=$2 WHERE id=$3", [practitionerId,proposedStartsAt,proposal.id]);
+  const proposalSession = await (await import("../src/lib/patients/session.ts")).createPatientSession(identity.id);
+  const appointmentsRoute = await import("../src/app/api/appointments/route.ts");
+  const visible = async () => (await (await appointmentsRoute.GET(new Request("http://localhost:3100/api/appointments", { headers: { cookie: `network_health_patient=${proposalSession.token}` } }))).json()).requests.find((request) => request.id === proposal.id);
+  const staleProposal = await visible();
+  assert.match(staleProposal.proposalFingerprint, /^[a-f0-9]{64}$/);
+  await f.d.query("UPDATE appointment_requests SET proposed_starts_at=$1 WHERE id=$2", [new Date("2026-10-18T07:30:00.000Z"),proposal.id]);
+  const accept = await import("../src/app/api/patient/appointment-requests/[requestId]/accept/route.ts");
+  const staleResponse = await accept.POST(f.mutation(`/api/patient/appointment-requests/${proposal.id}/accept`, { proposalFingerprint:staleProposal.proposalFingerprint }, `network_health_patient=${proposalSession.token}`), { params: Promise.resolve({ requestId:proposal.id }) });
+  assert.equal(staleResponse.status, 409);
+  assert.equal((await f.d.query("SELECT count(*)::int AS n FROM appointments")).rows[0].n, 1);
+  const currentProposal = await visible();
+  await f.d.exec(`
+    CREATE FUNCTION close_proposal_on_booking() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      UPDATE appointment_requests SET status='closed' WHERE id='${proposal.id}' AND status='slot_proposed';
+      RETURN NEW;
+    END $$;
+    CREATE TRIGGER close_proposal_before_booking BEFORE INSERT ON appointments FOR EACH ROW EXECUTE FUNCTION close_proposal_on_booking();
+  `);
+  const response = await accept.POST(f.mutation(`/api/patient/appointment-requests/${proposal.id}/accept`, { proposalFingerprint:currentProposal.proposalFingerprint }, `network_health_patient=${proposalSession.token}`), { params: Promise.resolve({ requestId:proposal.id }) });
+  assert.equal(response.status, 409);
+  assert.equal((await f.d.query("SELECT count(*)::int AS n FROM appointments")).rows[0].n, 1);
+  assert.equal((await f.d.query("SELECT status FROM appointment_requests WHERE id=$1", [proposal.id])).rows[0].status, "slot_proposed");
+  await f.d.exec("DROP TRIGGER close_proposal_before_booking ON appointments; DROP FUNCTION close_proposal_on_booking();");
+  const accepted = await accept.POST(f.mutation(`/api/patient/appointment-requests/${proposal.id}/accept`, { proposalFingerprint:currentProposal.proposalFingerprint }, `network_health_patient=${proposalSession.token}`), { params: Promise.resolve({ requestId:proposal.id }) });
+  assert.equal(accepted.status, 201);
+  assert.equal((await f.d.query("SELECT status FROM appointment_requests WHERE id=$1", [proposal.id])).rows[0].status, "converted");
+  assert.equal((await f.d.query("SELECT count(*)::int AS n FROM appointments")).rows[0].n, 2);
   await f.d.close();
 });
