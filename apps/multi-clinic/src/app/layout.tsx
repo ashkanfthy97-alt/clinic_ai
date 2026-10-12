@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import localFont from "next/font/local";
 import Link from "next/link";
 import "./globals.css";
+import { PwaControls } from "@/components/public-search";
 
 const vazirmatn = localFont({
   src: "../fonts/Vazirmatn-Regular.ttf",
@@ -24,7 +25,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <nav aria-label="راهبری اصلی"><Link href="/clinics">کلینیک‌ها</Link><Link href="/clinic-application">عضویت کلینیک</Link><Link href="/workspace">فضای همکاری</Link></nav>
           <Link className="button small" href="/login">ورود</Link>
         </header>
-        <main id="main">{children}</main>
+        <PwaControls /><main id="main">{children}</main>
         <footer className="site-footer wrap"><span className="brand">شبکه سلامت</span><p>همراه شما در مسیر شناخت خدمات سلامت</p><span>نسخه معرفی · بدون ثبت اطلاعات بیمار</span></footer>
       </body>
     </html>

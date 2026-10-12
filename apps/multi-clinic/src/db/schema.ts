@@ -73,6 +73,23 @@ export const clinics = pgTable(
   ],
 );
 
+export const clinicBranches = pgTable(
+  "clinic_branches",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    clinicId: uuid("clinic_id").notNull().references(() => clinics.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    buildingName: text("building_name"),
+    city: text("city").notNull(),
+    address: text("address").notNull(),
+    timeZone: text("time_zone").notNull().default("Asia/Tehran"),
+    isPublished: boolean("is_published").notNull().default(false),
+  },
+  (table) => [
+    index("clinic_branches_clinic_published_idx").on(table.clinicId, table.isPublished),
+    check("clinic_branches_name_nonempty_check", sql`length(trim(${table.name})) > 0`),
+  ],
+);
 export const clinicApplications = pgTable(
   "clinic_applications",
   {
@@ -210,6 +227,7 @@ export const authRateLimits = pgTable(
 export const schema = {
   users,
   clinics,
+  clinicBranches,
   clinicApplications,
   clinicMemberships,
   staffInvites,
