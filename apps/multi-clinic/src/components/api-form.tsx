@@ -23,6 +23,7 @@ export type FormField = {
   options?: Array<{ value: string; label: string }>;
   direction?: "ltr" | "rtl";
   autoComplete?: string;
+  includeEmpty?: boolean;
 };
 
 export function ApiForm({
@@ -62,7 +63,10 @@ export function ApiForm({
         field.type === "checkboxes"
           ? data.getAll(field.name).join(",")
           : data.get(field.name);
-      if (typeof value === "string" && (field.required || value.trim()))
+      if (
+        typeof value === "string" &&
+        (field.required || field.includeEmpty || value.trim())
+      )
         payload[field.name] = value;
     }
     setPending(true);
@@ -102,7 +106,12 @@ export function ApiForm({
       if (typeof result.invitationToken === "string")
         setToken(result.invitationToken);
       setMessage(successMessage);
-      setCompleted(true);
+      setCompleted(
+        !refresh ||
+          Boolean(result.invitationToken) ||
+          Boolean(result.editToken) ||
+          Boolean(redirectTo),
+      );
       form.reset();
       if (redirectTo) {
         router.replace(redirectTo);

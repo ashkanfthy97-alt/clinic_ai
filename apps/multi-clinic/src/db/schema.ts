@@ -145,6 +145,8 @@ export const clinicBranches = pgTable(
     timeZone: text("time_zone").notNull().default("Asia/Tehran"),
     isPublished: boolean("is_published").notNull().default(false),
     isProfileBranch: boolean("is_profile_branch").notNull().default(false),
+    reviewRequired: boolean("review_required").notNull().default(false),
+    reviewRevision: integer("review_revision").notNull().default(0),
     active: boolean("active").notNull().default(true),
     phone: text("phone"),
     accessibility: jsonb("accessibility")
@@ -167,6 +169,10 @@ export const clinicBranches = pgTable(
     check(
       "clinic_branches_name_nonempty_check",
       sql`length(trim(${table.name})) > 0`,
+    ),
+    check(
+      "clinic_branches_review_revision_check",
+      sql`${table.reviewRevision} >= 0`,
     ),
   ],
 );
@@ -451,6 +457,7 @@ export const clinicPractitioners = pgTable(
     languages: jsonb("languages").$type<string[]>().notNull().default([]),
     active: boolean("active").notNull().default(true),
     credentialVerified: boolean("credential_verified").notNull().default(false),
+    identityRevision: integer("identity_revision").notNull().default(0),
   },
   (t) => [
     uniqueIndex("clinic_practitioners_clinic_id_unique").on(t.clinicId, t.id),
@@ -461,6 +468,10 @@ export const clinicPractitioners = pgTable(
     check(
       "clinic_practitioners_name_check",
       sql`length(trim(${t.displayName})) > 0`,
+    ),
+    check(
+      "clinic_practitioners_identity_revision_check",
+      sql`${t.identityRevision} >= 0`,
     ),
   ],
 );

@@ -4,7 +4,10 @@ import { redirect } from "next/navigation";
 import { getPageUser } from "@/lib/auth/page-user";
 import { listPendingApplications } from "@/lib/platform/applications";
 import { ApiForm } from "@/components/api-form";
-import { listPractitionerReviews } from "@/lib/clinics/operations";
+import {
+  listPractitionerReviews,
+  listBranchReviews,
+} from "@/lib/clinics/operations";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +19,7 @@ export default async function PlatformWorkspacePage() {
   const reviews = await listPlatformReviews();
   const applications = await listPendingApplications();
   const practitioners = await listPractitionerReviews();
+  const branches = await listBranchReviews();
   return (
     <section className="wrap page-section">
       <p className="eyebrow">مدیریت پلتفرم</p>
@@ -209,10 +213,32 @@ export default async function PlatformWorkspacePage() {
         ))}
       </div>
       {!reviews.media.length && <p>تصویری در انتظار بازبینی نیست.</p>}
+      <h2>بازبینی تغییرات شعبه‌ها</h2>
+      <p>انتشار را فقط پس از بررسی مشخصات همین شعبه تأیید کنید.</p>
+      <div className="card-grid">
+        {branches.map((b) => (
+          <article className="entry-card" key={b.id}>
+            <h3>{b.name}</h3>
+            <p>
+              {b.buildingName} · {b.city} · {b.address}
+            </p>
+            <p dir="ltr">
+              {b.timeZone} · {b.phone}
+            </p>
+            <p>{b.accessibility.join("، ")}</p>
+            <ApiForm
+              endpoint={`/api/platform/clinics/${b.clinicId}/branches/${b.id}/review`}
+              submitLabel="تأیید و انتشار همین شعبه"
+              fixedValues={{ expectedFingerprint: b.reviewFingerprint }}
+              refresh
+            />
+          </article>
+        ))}
+      </div>
       <h2>بازبینی مدرک پزشکان</h2>
       <p>
-        فقط پس از بررسی واقعی هویت و مدرک، تأیید را ثبت کنید. تغییر نام، تخصص یا
-        حساب پزشک تأیید را برمی‌دارد.
+        فقط پس از بررسی واقعی هویت و مدرک، تأیید را ثبت کنید. هر ویرایش پزشک
+        تأیید را برمی‌دارد و باید دوباره بازبینی شود.
       </p>
       <div className="card-grid">
         {practitioners.map((p) => (
@@ -229,7 +255,10 @@ export default async function PlatformWorkspacePage() {
                   ? "برداشتن تأیید مدرک"
                   : "تأیید مدرک پس از بررسی"
               }
-              fixedValues={{ verified: String(!p.credentialVerified) }}
+              fixedValues={{
+                verified: String(!p.credentialVerified),
+                expectedIdentityFingerprint: p.identityFingerprint,
+              }}
               refresh
             />
           </article>

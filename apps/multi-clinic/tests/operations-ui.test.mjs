@@ -19,6 +19,16 @@ test("Persian operations screens expose empty, role-specific, current-data and l
   assert.match(result.schedule, /type="time"/);
   assert.match(result.schedule, /type="datetime-local"/);
   assert.match(result.empty, /هنوز پزشکی ثبت نشده/);
+  let branchScopeSelects = 0;
+  for (const select of result.schedule.matchAll(
+    /<select\b([^>]*)>([\s\S]*?)<\/select>/g,
+  ))
+    if (/name="practitionerId"/.test(select[1]) && /value=""/.test(select[2])) {
+      branchScopeSelects++;
+      assert.doesNotMatch(select[1], /required/);
+    }
+  assert.equal(branchScopeSelects, 2);
+  assert.match(result.owner, /name="buildingName"/);
 });
 test("editing assignments retains the checked branch selection", () => {
   const html = execFileSync(

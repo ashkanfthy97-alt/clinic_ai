@@ -26,12 +26,13 @@ const choices = (
   options: { value: string; label: string }[],
   multiple = false,
   value?: string,
+  required = true,
 ): FormField => ({
   name,
   label,
   type: multiple ? "checkboxes" : "select",
   options,
-  required: true,
+  required,
   value,
 });
 const clock = (minutes: number) =>
@@ -100,6 +101,7 @@ export function OperationsPanel({
               <p>
                 {b.active ? "فعال" : "غیرفعال"} ·{" "}
                 {b.isPublished ? "نمایش عمومی" : "خصوصی"}
+                {b.reviewRequired ? " · نیازمند بازبینی تغییرات" : ""}
               </p>
               <p dir="ltr">{b.timeZone}</p>
               {manage && (
@@ -110,6 +112,13 @@ export function OperationsPanel({
                   fixedValues={{ id: b.id }}
                   fields={[
                     field("name", "نام شعبه", b.name),
+                    {
+                      name: "buildingName",
+                      label: "نام ساختمان",
+                      value: b.buildingName ?? "",
+                      includeEmpty: true,
+                      maxLength: 160,
+                    },
                     field("city", "شهر", b.city),
                     field("address", "نشانی", b.address),
                     {
@@ -140,6 +149,12 @@ export function OperationsPanel({
               refresh
               fields={[
                 field("name", "نام شعبه"),
+                {
+                  name: "buildingName",
+                  label: "نام ساختمان",
+                  includeEmpty: true,
+                  maxLength: 160,
+                },
                 field("city", "شهر"),
                 field("address", "نشانی"),
                 { name: "phone", label: "تلفن", direction: "ltr" },
@@ -363,6 +378,7 @@ export function OperationsPanel({
         : practitionerOptions,
       false,
       s?.practitionerId ?? "",
+      !manage,
     ),
     choices(
       "weekday",
@@ -503,6 +519,9 @@ export function OperationsPanel({
                     ...practitionerOptions,
                   ]
                 : practitionerOptions,
+              false,
+              undefined,
+              !manage,
             ),
             choices(
               "kind",

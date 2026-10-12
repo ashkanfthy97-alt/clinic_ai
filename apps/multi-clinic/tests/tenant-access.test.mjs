@@ -49,7 +49,8 @@ test("operations enforce tenant, role, branch assignments and onboarding identit
       await f.d.query("SELECT * FROM clinic_branches WHERE clinic_id=$1", [f.a])
     ).rows;
     assert.equal(branches.length, 1);
-    assert.equal(branches[0].is_published, true);
+    assert.equal(branches[0].is_published, false);
+    assert.equal(branches[0].review_required, true);
     assert.equal(branches[0].is_profile_branch, true);
     const p = await ops.savePractitioner(f.owner.scope, {
       userId: f.doctor.id,
@@ -60,7 +61,13 @@ test("operations enforce tenant, role, branch assignments and onboarding identit
     });
     assert.equal(p.credentialVerified, false);
     await assert.rejects(() =>
-      ops.reviewPractitionerCredential(f.owner.scope, f.a, p.id, true),
+      ops.reviewPractitionerCredential(
+        f.owner.scope,
+        f.a,
+        p.id,
+        true,
+        ops.practitionerIdentityFingerprint(p),
+      ),
     );
     const mfa = await import("../src/lib/auth/mfa.ts");
     const [{ id: adminId }] = (
@@ -80,9 +87,21 @@ test("operations enforce tenant, role, branch assignments and onboarding identit
     );
     const admin = await f.withRequest(req, () => auth.requirePlatformAdmin());
     await assert.rejects(() =>
-      ops.reviewPractitionerCredential(admin, f.b, p.id, true),
+      ops.reviewPractitionerCredential(
+        admin,
+        f.b,
+        p.id,
+        true,
+        ops.practitionerIdentityFingerprint(p),
+      ),
     );
-    await ops.reviewPractitionerCredential(admin, f.a, p.id, true);
+    await ops.reviewPractitionerCredential(
+      admin,
+      f.a,
+      p.id,
+      true,
+      ops.practitionerIdentityFingerprint(p),
+    );
     assert.equal(
       (
         await f.d.query(

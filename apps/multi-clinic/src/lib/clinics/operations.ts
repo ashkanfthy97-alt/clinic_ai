@@ -1,5 +1,6 @@
 import "server-only";
-import { and, eq, inArray, isNull, gt } from "drizzle-orm";
+import { and, eq, inArray, isNull, gt, sql } from "drizzle-orm";
+import { createHash } from "node:crypto";
 import { db } from "@/db/client";
 import {
   auditEvents,
@@ -107,8 +108,9 @@ async function branch(
   connection: Connection,
   scope: AuthorizedClinicScope,
   branchId: string,
+  lock = false,
 ) {
-  const [row] = await connection
+  const query = connection
     .select()
     .from(clinicBranches)
     .where(
@@ -118,6 +120,7 @@ async function branch(
       ),
     )
     .limit(1);
+  const [row] = await (lock ? query.for("update") : query);
   if (!row) throw new AuthorizationError();
   return row;
 }
@@ -125,8 +128,9 @@ async function practitioner(
   connection: Connection,
   scope: AuthorizedClinicScope,
   practitionerId: string,
+  lock = false,
 ) {
-  const [row] = await connection
+  const query = connection
     .select()
     .from(clinicPractitioners)
     .where(
@@ -136,6 +140,7 @@ async function practitioner(
       ),
     )
     .limit(1);
+  const [row] = await (lock ? query.for("update") : query);
   if (!row || (scope.role === "doctor" && row.userId !== scope.userId))
     throw new AuthorizationError();
   return row;
@@ -173,15 +178,13 @@ async function audit(
   targetType: string,
   targetId: string,
 ) {
-  await connection
-    .insert(auditEvents)
-    .values({
-      actorUserId: scope.userId,
-      clinicId: scope.clinicId,
-      action,
-      targetType,
-      targetId,
-    });
+  await connection.insert(auditEvents).values({
+    actorUserId: scope.userId,
+    clinicId: scope.clinicId,
+    action,
+    targetType,
+    targetId,
+  });
 }
 
 export async function getBranch(
@@ -282,7 +285,9 @@ export async function saveBranch(
     name: text(input.name, 160),
     city: text(input.city, 120),
     address: text(input.address, 600),
-    buildingName: boundedText(input.buildingName, 160),
+    ...(input.buildingName === undefined
+      ? {}
+      : { buildingName: boundedText(input.buildingName, 160) }),
     phone: boundedText(input.phone, 60),
     timeZone: validTimeZone(input.timeZone),
     active: active(input.active),
@@ -291,11 +296,20 @@ export async function saveBranch(
   };
   return db.transaction(async (tx) => {
     await assertClinicScope(scope, managers, tx, true);
-    if (branchId) await branch(tx, scope, branchId);
+    const existing = branchId ? await branch(tx, scope, branchId, true) : null;
+    const changed = existing
+      ? branchReviewFingerprint(existing) !==
+        branchReviewFingerprint({ ...existing, ...values })
+      : true;
     const [row] = branchId
       ? await tx
           .update(clinicBranches)
-          .set(values)
+          .set({
+            ...values,
+            isPublished: changed ? false : existing!.isPublished,
+            reviewRequired: changed || existing!.reviewRequired,
+            reviewRevision: sql`${clinicBranches.reviewRevision}+1`,
+          })
           .where(
             and(
               eq(clinicBranches.clinicId, scope.clinicId),
@@ -305,9 +319,11 @@ export async function saveBranch(
           .returning()
       : await tx
           .insert(clinicBranches)
-          .values({ ...values, clinicId: scope.clinicId })
+          .values({ ...values, clinicId: scope.clinicId, reviewRequired: true })
           .returning();
     await audit(tx, scope, "branch.saved", "clinic_branch", row.id);
+    if (changed)
+      await audit(tx, scope, "branch.review_required", "clinic_branch", row.id);
     return row;
   });
 }
@@ -329,9 +345,7 @@ export async function savePractitioner(
   };
   return db.transaction(async (tx) => {
     await assertClinicScope(scope, managers, tx, true);
-    let existing;
-    if (practitionerId)
-      existing = await practitioner(tx, scope, practitionerId);
+    if (practitionerId) await practitioner(tx, scope, practitionerId, true);
     if (userId) {
       const [membership] = await tx
         .select()
@@ -348,17 +362,16 @@ export async function savePractitioner(
       if (!membership) throw new AuthorizationError();
     }
     for (const bid of branchIds) await branch(tx, scope, bid);
-    // Owner edits cannot grant credential verification; changed identity requires another review.
-    const credentialVerified =
-      existing?.displayName === values.displayName &&
-      existing.specialty === values.specialty &&
-      existing.userId === userId
-        ? existing.credentialVerified
-        : false;
+    // Never carry a cached approval into an owner save. Review is bound to a
+    // locked revision, and every save atomically withdraws that revision's approval.
     const [row] = practitionerId
       ? await tx
           .update(clinicPractitioners)
-          .set({ ...values, credentialVerified })
+          .set({
+            ...values,
+            credentialVerified: false,
+            identityRevision: sql`${clinicPractitioners.identityRevision}+1`,
+          })
           .where(
             and(
               eq(clinicPractitioners.clinicId, scope.clinicId),
@@ -378,15 +391,13 @@ export async function savePractitioner(
           eq(practitionerBranches.practitionerId, row.id),
         ),
       );
-    await tx
-      .insert(practitionerBranches)
-      .values(
-        branchIds.map((branchId) => ({
-          clinicId: scope.clinicId,
-          practitionerId: row.id,
-          branchId,
-        })),
-      );
+    await tx.insert(practitionerBranches).values(
+      branchIds.map((branchId) => ({
+        clinicId: scope.clinicId,
+        practitionerId: row.id,
+        branchId,
+      })),
+    );
     await audit(tx, scope, "practitioner.saved", "clinic_practitioner", row.id);
     return row;
   });
@@ -469,24 +480,20 @@ export async function saveService(
           eq(servicePractitioners.serviceId, row.id),
         ),
       );
-    await tx
-      .insert(serviceBranches)
-      .values(
-        branchIds.map((branchId) => ({
-          clinicId: scope.clinicId,
-          serviceId: row.id,
-          branchId,
-        })),
-      );
-    await tx
-      .insert(servicePractitioners)
-      .values(
-        practitionerIds.map((practitionerId) => ({
-          clinicId: scope.clinicId,
-          serviceId: row.id,
-          practitionerId,
-        })),
-      );
+    await tx.insert(serviceBranches).values(
+      branchIds.map((branchId) => ({
+        clinicId: scope.clinicId,
+        serviceId: row.id,
+        branchId,
+      })),
+    );
+    await tx.insert(servicePractitioners).values(
+      practitionerIds.map((practitionerId) => ({
+        clinicId: scope.clinicId,
+        serviceId: row.id,
+        practitionerId,
+      })),
+    );
     await audit(tx, scope, "service.saved", "service", row.id);
     return row;
   });
@@ -724,6 +731,7 @@ export async function reviewPractitionerCredential(
   clinicId: string,
   practitionerId: string,
   verified: boolean,
+  expectedIdentityFingerprint: string,
 ) {
   id(clinicId);
   id(practitionerId);
@@ -731,6 +739,22 @@ export async function reviewPractitionerCredential(
   await assertPlatformAdmin(actor);
   return db.transaction(async (tx) => {
     await assertPlatformAdmin(actor);
+    const [reviewed] = await tx
+      .select()
+      .from(clinicPractitioners)
+      .where(
+        and(
+          eq(clinicPractitioners.clinicId, clinicId),
+          eq(clinicPractitioners.id, practitionerId),
+        ),
+      )
+      .for("update")
+      .limit(1);
+    if (!reviewed) throw new AuthorizationError();
+    if (
+      expectedIdentityFingerprint !== practitionerIdentityFingerprint(reviewed)
+    )
+      throw new OperationInputError();
     const [row] = await tx
       .update(clinicPractitioners)
       .set({ credentialVerified: verified })
@@ -742,25 +766,130 @@ export async function reviewPractitionerCredential(
       )
       .returning();
     if (!row) throw new AuthorizationError();
-    await tx
-      .insert(auditEvents)
-      .values({
-        actorUserId: actor.userId,
-        clinicId,
-        action: "practitioner.credential_reviewed",
-        targetType: "clinic_practitioner",
-        targetId: row.id,
-        metadata: { verified },
-      });
+    await tx.insert(auditEvents).values({
+      actorUserId: actor.userId,
+      clinicId,
+      action: "practitioner.credential_reviewed",
+      targetType: "clinic_practitioner",
+      targetId: row.id,
+      metadata: { verified, revision: reviewed.identityRevision },
+    });
     return { ok: true };
   });
 }
 export async function listPractitionerReviews() {
   await requirePlatformAdmin();
-  return db
+  const rows = await db
     .select()
     .from(clinicPractitioners)
     .where(eq(clinicPractitioners.active, true));
+  return rows.map((row) => ({
+    ...row,
+    identityFingerprint: practitionerIdentityFingerprint(row),
+  }));
+}
+export function practitionerIdentityFingerprint(
+  p: Pick<
+    typeof clinicPractitioners.$inferSelect,
+    | "clinicId"
+    | "id"
+    | "identityRevision"
+    | "userId"
+    | "displayName"
+    | "specialty"
+  >,
+) {
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        p.clinicId,
+        p.id,
+        p.identityRevision,
+        p.userId,
+        p.displayName,
+        p.specialty,
+      ]),
+    )
+    .digest("hex");
+}
+export function branchReviewFingerprint(b: typeof clinicBranches.$inferSelect) {
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        b.clinicId,
+        b.id,
+        b.reviewRevision,
+        b.name,
+        b.buildingName,
+        b.city,
+        b.address,
+        b.timeZone,
+        b.phone,
+        b.accessibility,
+        b.active,
+      ]),
+    )
+    .digest("hex");
+}
+export async function listBranchReviews() {
+  await requirePlatformAdmin();
+  const rows = await db
+    .select()
+    .from(clinicBranches)
+    .where(eq(clinicBranches.reviewRequired, true));
+  return rows.map((row) => ({
+    ...row,
+    reviewFingerprint: branchReviewFingerprint(row),
+  }));
+}
+export async function reviewBranchPublication(
+  actor: PlatformAdminContext,
+  clinicId: string,
+  branchId: string,
+  expectedFingerprint: string,
+) {
+  id(clinicId);
+  id(branchId);
+  await assertPlatformAdmin(actor);
+  return db.transaction(async (tx) => {
+    await assertPlatformAdmin(actor);
+    const [reviewed] = await tx
+      .select()
+      .from(clinicBranches)
+      .where(
+        and(
+          eq(clinicBranches.clinicId, clinicId),
+          eq(clinicBranches.id, branchId),
+        ),
+      )
+      .for("update")
+      .limit(1);
+    if (!reviewed) throw new AuthorizationError();
+    if (
+      !reviewed.reviewRequired ||
+      !reviewed.active ||
+      expectedFingerprint !== branchReviewFingerprint(reviewed)
+    )
+      throw new OperationInputError();
+    await tx
+      .update(clinicBranches)
+      .set({ isPublished: true, reviewRequired: false })
+      .where(
+        and(
+          eq(clinicBranches.clinicId, clinicId),
+          eq(clinicBranches.id, branchId),
+        ),
+      );
+    await tx.insert(auditEvents).values({
+      actorUserId: actor.userId,
+      clinicId,
+      action: "branch.publication_reviewed",
+      targetType: "clinic_branch",
+      targetId: branchId,
+      metadata: { revision: reviewed.reviewRevision },
+    });
+    return { ok: true };
+  });
 }
 export async function listStaffInvitations(scope: AuthorizedClinicScope) {
   await assertClinicScope(scope, ["owner"]);
