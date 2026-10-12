@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState, useTransition } from "react";
 import { submitPublicBooking, initializePublicBooking, getPublicSlotsResult } from "@/app/actions/public-booking";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { makeBookingRequestId, publicSlotsStatus, type PublicSlot, type PublicSlotsStatus } from "@/lib/booking/public-slot-state";
+import { formatPersianDate, formatPersianDayNumber, formatPersianMonth, formatPersianWeekday, getIsoWeek, getSaturdayOfIsoWeek, shiftIsoDate } from "@/lib/booking/persian-calendar";
 import { publicCopy as c } from "@/lib/i18n";
 
 import { BookingAssistant } from "./booking-assistant";
@@ -12,11 +13,6 @@ import { PhoneOtpForm } from "./phone-otp-form";
 import type { LocalBookingDemoOtp } from "@/lib/booking/demo-otp";
 
 const field = "mt-2 min-h-12 w-full rounded-field border border-hairline bg-surface px-4 text-base";
-
-const dateLabel = (value: string) =>
-  new Intl.DateTimeFormat("fa-IR", { dateStyle: "full", timeZone: "Asia/Tehran" }).format(
-    new Date(value + "T08:00:00+03:30"),
-  );
 
 const timeLabel = (value: string) =>
   value.slice(11).replace(/\d/g, (digit) => "۰۱۲۳۴۵۶۷۸۹"[Number(digit)]);
@@ -41,6 +37,7 @@ export function BookingForm({
   );
   const [doctor, setDoctor] = useState(doctors[0]?.id ?? 0);
   const [date, setDate] = useState(today);
+  const [weekStart, setWeekStart] = useState(() => getSaturdayOfIsoWeek(today));
   const [slotRetry, setSlotRetry] = useState(0);
   const [slotResult, setSlotResult] = useState<{ key: string; status: PublicSlotsStatus; slots: PublicSlot[] }>({ key: "", status: "loading", slots: [] });
   const [selected, setSelected] = useState("");
@@ -156,7 +153,7 @@ export function BookingForm({
         {c.serviceOptions.find((option) => option.id === service)?.title}
       </h3>
       <p>{doctors.find((item) => item.id === doctor)?.name}</p>
-      <p className="text-sm text-muted">{dateLabel(date)}</p>
+      <p className="text-sm text-muted">{formatPersianDate(date)}</p>
       {selected ? (
         <p className="text-xl font-semibold text-primary" dir="ltr">
           {timeLabel(selected)}
@@ -229,7 +226,9 @@ export function BookingForm({
                   if (draft.serviceId) setService(draft.serviceId);
                   if (draft.dentistId) setDoctor(draft.dentistId);
                   if (draft.slotStart) {
-                    setDate(draft.slotStart.slice(0, 10));
+                    const draftDate = draft.slotStart.slice(0, 10);
+                    setDate(draftDate);
+                    setWeekStart(getSaturdayOfIsoWeek(draftDate));
                     setDraftSlot(draft.slotStart);
                   }
                   setMode("manual");
@@ -266,20 +265,82 @@ export function BookingForm({
 
             <label className="mt-6 block text-sm font-medium">
               {c.chooseDate}
-              <input
-                type="date"
-                value={date}
-                min={today}
-                max={maxDate}
-                onChange={(event) => {
-                  setSelected("");
-                  setDate(event.target.value || today);
-                  setDraftSlot("");
-                }}
-                className={field}
-                dir="ltr"
-              />
-              <span className="mt-2 block text-xs text-muted">{dateLabel(date)}</span>
+              <div className="mt-2 rounded-field border border-hairline bg-surface p-3 sm:p-4" dir="rtl">
+                {(() => {
+                  const week = getIsoWeek(weekStart);
+                  const availableDates = week.filter((day) => day >= today && day <= maxDate);
+                  const firstDate = availableDates[0] ?? today;
+                  const lastDate = availableDates.at(-1) ?? today;
+                  const firstMonth = formatPersianMonth(firstDate);
+                  const lastMonth = formatPersianMonth(lastDate);
+                  const canGoBack = weekStart > getSaturdayOfIsoWeek(today);
+                  const canGoForward = shiftIsoDate(weekStart, 7) <= maxDate;
+
+                  const moveWeek = (offset: number) => {
+                    const nextWeekStart = shiftIsoDate(weekStart, offset * 7);
+                    const nextWeek = getIsoWeek(nextWeekStart);
+                    const nextDate = nextWeek.find((day) => day >= today && day <= maxDate);
+                    if (!nextDate) return;
+                    setWeekStart(nextWeekStart);
+                    setDate(nextDate);
+                    setSelected("");
+                    setDraftSlot("");
+                  };
+
+                  return (
+                    <>
+                      <div className="mb-3 flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          aria-label="هفتهٔ قبل"
+                          disabled={!canGoBack}
+                          onClick={() => moveWeek(-1)}
+                          className="flex min-h-10 min-w-10 items-center justify-center rounded-lg border border-hairline text-primary transition hover:bg-primary-tint disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <span aria-hidden="true">→</span>
+                        </button>
+                        <span className="text-sm font-semibold text-ink" aria-live="polite">
+                          {firstMonth === lastMonth ? firstMonth : `${firstMonth} – ${lastMonth}`}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label="هفتهٔ بعد"
+                          disabled={!canGoForward}
+                          onClick={() => moveWeek(1)}
+                          className="flex min-h-10 min-w-10 items-center justify-center rounded-lg border border-hairline text-primary transition hover:bg-primary-tint disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <span aria-hidden="true">←</span>
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-4 gap-2 sm:grid-cols-7">
+                        {week.map((day) => {
+                          const disabled = day < today || day > maxDate;
+                          const isSelected = day === date;
+                          return (
+                            <button
+                              key={day}
+                              type="button"
+                              disabled={disabled}
+                              aria-pressed={isSelected}
+                              aria-label={formatPersianDate(day)}
+                              onClick={() => {
+                                setSelected("");
+                                setDate(day);
+                                setDraftSlot("");
+                              }}
+                              className={`flex min-h-[4.5rem] flex-col items-center justify-center rounded-lg border px-2 py-2 text-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-35 ${isSelected ? "border-primary bg-primary-tint text-primary" : "border-hairline bg-surface text-ink hover:border-primary/50"}`}
+                            >
+                              <span className="text-xs text-muted">{formatPersianWeekday(day)}</span>
+                              <span className="mt-1 text-lg font-semibold">{formatPersianDayNumber(day)}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </>
+                  );
+                })()}
+              </div>
+              <span className="mt-2 block text-xs text-muted">{formatPersianDate(date)}</span>
             </label>
 
             <fieldset className="mt-7" aria-busy={slotStatus === "loading"}>
