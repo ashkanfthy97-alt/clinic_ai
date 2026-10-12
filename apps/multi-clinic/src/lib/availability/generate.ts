@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, or, isNull, lt, gt } from "drizzle-orm";
+import { and, eq, or, isNull, lt, gt, inArray } from "drizzle-orm";
 import { db } from "@/db/client";
 import {
   clinicBranches,
@@ -13,6 +13,7 @@ import {
   servicePractitioners,
   weeklySchedules,
   scheduleExceptions,
+  appointments,
 } from "@/db/schema";
 import {
   assertClinicScope,
@@ -134,12 +135,14 @@ export type SlotRequest = {
   through: Date;
   scope?: AuthorizedClinicScope;
   now?: Date;
+  connection?: Pick<typeof db, "select">;
 };
 /** Discovery only: Task 4 must transactionally recheck all inputs before holding/booking. */
 export async function generateBookableSlots(
   input: SlotRequest,
 ): Promise<Slot[]> {
   const { branchId, practitionerId, serviceId, scope } = input;
+  const connection = input.connection ?? db;
   const from = input.from.getTime(),
     through = input.through.getTime(),
     now = (input.now ?? new Date()).getTime();
@@ -151,7 +154,7 @@ export async function generateBookableSlots(
   )
     throw new OperationInputError();
   if (scope) await assertClinicScope(scope, operationRoles);
-  const [location] = await db
+  const [location] = await connection
     .select({ branch: clinicBranches, clinic: clinics })
     .from(clinicBranches)
     .innerJoin(clinics, eq(clinics.id, clinicBranches.clinicId))
@@ -180,7 +183,7 @@ export async function generateBookableSlots(
     )
       return [];
   }
-  const [p] = await db
+  const [p] = await connection
     .select()
     .from(clinicPractitioners)
     .where(
@@ -192,7 +195,7 @@ export async function generateBookableSlots(
       ),
     )
     .limit(1);
-  const [s] = await db
+  const [s] = await connection
     .select()
     .from(services)
     .where(
@@ -206,7 +209,7 @@ export async function generateBookableSlots(
   if (!p || !s) return [];
   // An unlinked profile can be reviewed; linked staff must retain an enabled active doctor membership.
   if (p.userId) {
-    const [member] = await db
+    const [member] = await connection
       .select({ id: clinicMemberships.id })
       .from(clinicMemberships)
       .innerJoin(users, eq(users.id, clinicMemberships.userId))
@@ -222,7 +225,7 @@ export async function generateBookableSlots(
       .limit(1);
     if (!member) return [];
   }
-  const [pb] = await db
+  const [pb] = await connection
     .select()
     .from(practitionerBranches)
     .where(
@@ -233,7 +236,7 @@ export async function generateBookableSlots(
       ),
     )
     .limit(1);
-  const [sb] = await db
+  const [sb] = await connection
     .select()
     .from(serviceBranches)
     .where(
@@ -244,7 +247,7 @@ export async function generateBookableSlots(
       ),
     )
     .limit(1);
-  const [sp] = await db
+  const [sp] = await connection
     .select()
     .from(servicePractitioners)
     .where(
@@ -256,7 +259,7 @@ export async function generateBookableSlots(
     )
     .limit(1);
   if (!pb || !sb || !sp) return [];
-  const schedules = await db
+  const schedules = await connection
     .select()
     .from(weeklySchedules)
     .where(
@@ -270,7 +273,7 @@ export async function generateBookableSlots(
         ),
       ),
     );
-  const exceptions = await db
+  const exceptions = await connection
     .select()
     .from(scheduleExceptions)
     .where(
@@ -367,5 +370,19 @@ export async function generateBookableSlots(
         end: new Date(start + duration),
       });
     }
-  return slots;
+  const reserved = await connection
+    .select({ startsAt: appointments.startsAt, endsAt: appointments.endsAt, bufferMinutes: services.bufferMinutes })
+    .from(appointments)
+    .innerJoin(services, eq(services.id, appointments.serviceId))
+    .where(and(
+      eq(appointments.clinicId, clinicId),
+      eq(appointments.branchId, branchId),
+      eq(appointments.practitionerId, practitionerId),
+      lt(appointments.startsAt, new Date(through)),
+      inArray(appointments.status, ["pending_confirmation", "confirmed", "arrived"]),
+    ));
+  return slots.filter((slot) => !reserved.some((appointment) =>
+    appointment.startsAt.getTime() < slot.end.getTime() + s.bufferMinutes * minute &&
+    appointment.endsAt.getTime() + appointment.bufferMinutes * minute > slot.start.getTime(),
+  ));
 }

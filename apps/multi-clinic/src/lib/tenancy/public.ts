@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, eq, sql, type SQLWrapper } from "drizzle-orm";
 import { db } from "@/db/client";
-import { clinics, clinicBranches } from "@/db/schema";
+import { clinicPractitioners, clinics, clinicBranches, practitionerBranches, serviceBranches, servicePractitioners, services } from "@/db/schema";
 
 import { normalizePublicSearchQuery } from "./search";
 
@@ -44,6 +44,12 @@ export async function getPublicClinic(slug: string) {
     )
     .limit(1);
   return clinic ?? null;
+}
+
+export async function getPublicBookingCatalog(clinicId: string) {
+  const branches = await db.select({ id: clinicBranches.id, name: clinicBranches.name, city: clinicBranches.city, address: clinicBranches.address, timeZone: clinicBranches.timeZone }).from(clinicBranches).innerJoin(clinics, eq(clinics.id, clinicBranches.clinicId)).where(and(eq(clinicBranches.clinicId, clinicId), eq(clinicBranches.active, true), eq(clinicBranches.isPublished, true), eq(clinics.status, "active"), eq(clinics.profileStatus, "published"))).orderBy(asc(clinicBranches.name));
+  const rows = await db.select({ branchId: serviceBranches.branchId, practitionerId: clinicPractitioners.id, practitionerName: clinicPractitioners.displayName, serviceId: services.id, serviceName: services.name, durationMinutes: services.durationMinutes, priceAmount: services.priceAmount, currency: services.currency, bookingPolicy: services.bookingPolicy, cancellationPolicy: services.cancellationPolicy, confirmationMode: services.confirmationMode }).from(services).innerJoin(serviceBranches, and(eq(serviceBranches.serviceId, services.id), eq(serviceBranches.clinicId, services.clinicId))).innerJoin(servicePractitioners, and(eq(servicePractitioners.serviceId, services.id), eq(servicePractitioners.clinicId, services.clinicId))).innerJoin(clinicPractitioners, and(eq(clinicPractitioners.id, servicePractitioners.practitionerId), eq(clinicPractitioners.clinicId, services.clinicId))).innerJoin(practitionerBranches, and(eq(practitionerBranches.practitionerId, clinicPractitioners.id), eq(practitionerBranches.clinicId, services.clinicId), eq(practitionerBranches.branchId, serviceBranches.branchId))).innerJoin(clinicBranches, and(eq(clinicBranches.id, serviceBranches.branchId), eq(clinicBranches.clinicId, services.clinicId))).innerJoin(clinics, eq(clinics.id, services.clinicId)).where(and(eq(services.clinicId, clinicId), eq(services.status, "published"), eq(clinicPractitioners.active, true), eq(clinicPractitioners.credentialVerified, true), eq(clinicBranches.active, true), eq(clinicBranches.isPublished, true), eq(clinics.status, "active"), eq(clinics.profileStatus, "published"))).orderBy(asc(services.name), asc(clinicPractitioners.displayName));
+  return { branches, combinations: rows };
 }
 
 export type PublicClinicSearchResult = {

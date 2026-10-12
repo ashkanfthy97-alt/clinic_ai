@@ -2,6 +2,8 @@ import Image from "next/image";
 import { listPublicMedia } from "@/lib/platform/profiles";
 import { notFound } from "next/navigation";
 import { getPublicClinic } from "@/lib/tenancy/public";
+import { getPublicBookingCatalog } from "@/lib/tenancy/public";
+import { BookingFlow } from "@/components/booking-flow";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +16,7 @@ export default async function ClinicPage({
   const clinic = await getPublicClinic(slug);
   if (!clinic) notFound();
   const media = await listPublicMedia(clinic.id);
+  const booking = await getPublicBookingCatalog(clinic.id);
   return (
     <section className="wrap page-section narrow">
       <p className="eyebrow">{clinic.treatmentCategory}</p>
@@ -82,10 +85,7 @@ export default async function ClinicPage({
           ))}
         </article>
       )}
-      <p className="quiet">
-        این صفحه اطلاعات عمومی را نمایش می‌دهد. نوبت‌گیری آنلاین در این نسخه
-        فعال نیست.
-      </p>
+      <BookingFlow clinicId={clinic.id} branches={booking.branches} combinations={booking.combinations} />
     </section>
   );
 }

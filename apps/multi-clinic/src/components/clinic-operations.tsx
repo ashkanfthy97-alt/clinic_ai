@@ -297,6 +297,8 @@ export function OperationsPanel({
       },
       field("bookingPolicy", "قاعده رزرو", s?.bookingPolicy),
       field("cancellationPolicy", "قاعده لغو یا تغییر", s?.cancellationPolicy),
+      { ...field("patientCancellationHours", "مهلت لغو خودکار بیمار (ساعت؛ ۰ تا ۷۲۰)", String(s?.patientCancellationHours ?? 24)), type: "number" },
+      choices("confirmationMode", "تأیید نوبت", [{ value: "manual", label: "نیازمند تأیید کلینیک" }, { value: "immediate", label: "تأیید خودکار هنگام رزرو" }], false, s?.confirmationMode ?? "manual"),
       choices(
         "branchIds",
         "شعبه‌های مجاز",

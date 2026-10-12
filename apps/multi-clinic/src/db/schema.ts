@@ -495,6 +495,8 @@ export const services = pgTable(
     maximumAdvanceDays: integer("maximum_advance_days").notNull().default(90),
     bookingPolicy: text("booking_policy").notNull(),
     cancellationPolicy: text("cancellation_policy").notNull(),
+    patientCancellationHours: integer("patient_cancellation_hours").notNull().default(24),
+    confirmationMode: text("confirmation_mode").notNull().default("manual"),
     status: serviceStatusEnum("status").notNull().default("draft"),
   },
   (t) => [
@@ -507,6 +509,8 @@ export const services = pgTable(
       "services_text_check",
       sql`length(trim(${t.name})) > 0 AND length(trim(${t.bookingPolicy})) > 0 AND length(trim(${t.cancellationPolicy})) > 0`,
     ),
+    check("services_confirmation_mode_check", sql`${t.confirmationMode} IN ('manual','immediate')`),
+    check("services_patient_cancellation_hours_check", sql`${t.patientCancellationHours} BETWEEN 0 AND 720`),
   ],
 );
 export const practitionerBranches = pgTable(
@@ -640,6 +644,102 @@ export const scheduleExceptions = pgTable(
   ],
 );
 
+export const appointmentStatusEnum = pgEnum("appointment_status", [
+  "pending_confirmation", "confirmed", "arrived", "completed",
+  "cancelled_by_patient", "cancelled_by_clinic", "no_show", "expired",
+]);
+export const appointmentRequestStatusEnum = pgEnum("appointment_request_status", [
+  "new", "contacted", "slot_proposed", "converted", "closed",
+]);
+export const patientIdentities = pgTable("patient_identities", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  phoneCiphertext: text("phone_ciphertext").notNull(),
+  phoneLookupHash: text("phone_lookup_hash").notNull().unique(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  disabledAt: timestamp("disabled_at", { withTimezone: true }),
+});
+export const patientSessions = pgTable("patient_sessions", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  patientId: uuid("patient_id").notNull().references(() => patientIdentities.id, { onDelete: "cascade" }),
+  tokenHash: text("token_hash").notNull().unique(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("patient_sessions_patient_expiry_idx").on(t.patientId, t.expiresAt)]);
+export const otpChallenges = pgTable("otp_challenges", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  phoneLookupHash: text("phone_lookup_hash").notNull(),
+  purpose: text("purpose").notNull(),
+  codeHash: text("code_hash").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  attempts: integer("attempts").notNull().default(0),
+  consumedAt: timestamp("consumed_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("otp_challenges_phone_purpose_created_idx").on(t.phoneLookupHash, t.purpose, t.createdAt), check("otp_challenges_attempts_check", sql`${t.attempts} BETWEEN 0 AND 5`), check("otp_challenges_purpose_check", sql`${t.purpose} IN ('booking','login','request_status')`)]);
+export const appointments = pgTable("appointments", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  clinicId: uuid("clinic_id").notNull(),
+  branchId: uuid("branch_id").notNull(),
+  practitionerId: uuid("practitioner_id").notNull(),
+  serviceId: uuid("service_id").notNull(),
+  patientId: uuid("patient_id").notNull().references(() => patientIdentities.id, { onDelete: "restrict" }),
+  patientLookupHash: text("patient_lookup_hash").notNull(),
+  tehranDate: text("tehran_date").notNull(),
+  startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+  endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
+  timeZone: text("time_zone").notNull(),
+  status: appointmentStatusEnum("status").notNull(),
+  idempotencyHash: text("idempotency_hash").notNull().unique(),
+  bookingPolicySnapshot: text("booking_policy_snapshot").notNull(),
+  cancellationPolicySnapshot: text("cancellation_policy_snapshot").notNull(),
+  patientCancellationHours: integer("patient_cancellation_hours").notNull().default(24),
+  consentVersion: text("consent_version").notNull(),
+  referenceCode: text("reference_code").notNull().unique(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  foreignKey({ columns: [t.clinicId, t.branchId], foreignColumns: [clinicBranches.clinicId, clinicBranches.id] }),
+  foreignKey({ columns: [t.clinicId, t.practitionerId], foreignColumns: [clinicPractitioners.clinicId, clinicPractitioners.id] }),
+  foreignKey({ columns: [t.clinicId, t.serviceId], foreignColumns: [services.clinicId, services.id] }),
+  uniqueIndex("appointments_patient_tehran_date_unique").on(t.patientLookupHash, t.tehranDate),
+  index("appointments_clinic_branch_start_idx").on(t.clinicId, t.branchId, t.startsAt),
+  index("appointments_patient_start_idx").on(t.patientId, t.startsAt),
+  check("appointments_time_bounds_check", sql`${t.endsAt} > ${t.startsAt} AND ${t.tehranDate} ~ '^\\d{4}-\\d{2}-\\d{2}$'`),
+  check("appointments_cancellation_hours_check", sql`${t.patientCancellationHours} BETWEEN 0 AND 720`),
+]);
+export const appointmentRequests = pgTable("appointment_requests", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  clinicId: uuid("clinic_id").notNull(),
+  branchId: uuid("branch_id").notNull(),
+  serviceId: uuid("service_id"),
+  proposedPractitionerId: uuid("proposed_practitioner_id"),
+  proposedStartsAt: timestamp("proposed_starts_at", { withTimezone: true }),
+  patientId: uuid("patient_id").references(() => patientIdentities.id, { onDelete: "set null" }),
+  phoneCiphertext: text("phone_ciphertext").notNull(),
+  phoneLookupHash: text("phone_lookup_hash").notNull(),
+  preferredTimes: jsonb("preferred_times").$type<string[]>().notNull(),
+  contactMethod: text("contact_method").notNull().default("phone"),
+  status: appointmentRequestStatusEnum("status").notNull().default("new"),
+  privacyConsent: boolean("privacy_consent").notNull(),
+  consentVersion: text("consent_version").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  foreignKey({ columns: [t.clinicId, t.branchId], foreignColumns: [clinicBranches.clinicId, clinicBranches.id] }),
+  foreignKey({ columns: [t.clinicId, t.serviceId], foreignColumns: [services.clinicId, services.id] }),
+  foreignKey({ columns: [t.clinicId, t.proposedPractitionerId], foreignColumns: [clinicPractitioners.clinicId, clinicPractitioners.id] }),
+  index("appointment_requests_clinic_status_idx").on(t.clinicId, t.status, t.createdAt),
+  index("appointment_requests_patient_idx").on(t.patientId, t.createdAt),
+  check("appointment_requests_consent_check", sql`${t.privacyConsent} = true AND ${t.contactMethod} IN ('phone','sms')`),
+]);
+export const appointmentStatusHistory = pgTable("appointment_status_history", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  appointmentId: uuid("appointment_id").notNull().references(() => appointments.id, { onDelete: "cascade" }),
+  fromStatus: appointmentStatusEnum("from_status"),
+  toStatus: appointmentStatusEnum("to_status").notNull(),
+  actorPatientId: uuid("actor_patient_id").references(() => patientIdentities.id, { onDelete: "set null" }),
+  actorUserId: uuid("actor_user_id").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const schema = {
   clinicPractitioners,
   services,
@@ -648,6 +748,12 @@ export const schema = {
   servicePractitioners,
   weeklySchedules,
   scheduleExceptions,
+  patientIdentities,
+  patientSessions,
+  otpChallenges,
+  appointments,
+  appointmentRequests,
+  appointmentStatusHistory,
   adminMfa,
   passwordRecoveryTokens,
   clinicMedia,

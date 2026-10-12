@@ -56,6 +56,7 @@ export default async function ClinicWorkspacePage({
           { path: "practitioners", label: "پزشکان" },
           { path: "services", label: "خدمات" },
           { path: "schedules", label: "برنامه و زمان آزاد" },
+          ...(["owner", "manager", "receptionist"].includes(scope.role) ? [{ path: "requests", label: "درخواست‌های تماس" }] : []),
         ].map((item) => (
           <Link
             key={item.path}

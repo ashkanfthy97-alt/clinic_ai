@@ -430,6 +430,8 @@ export async function saveService(
     maximumAdvanceDays: integer(input.maximumAdvanceDays, 1, 90, 90),
     bookingPolicy: text(input.bookingPolicy, 2000),
     cancellationPolicy: text(input.cancellationPolicy, 2000),
+    patientCancellationHours: integer(input.patientCancellationHours, 0, 720, 24),
+    confirmationMode: input.confirmationMode === "immediate" ? "immediate" : input.confirmationMode === undefined || input.confirmationMode === "manual" ? "manual" : fail(),
     status: status as "draft" | "published" | "paused" | "archived",
   };
   return db.transaction(async (tx) => {

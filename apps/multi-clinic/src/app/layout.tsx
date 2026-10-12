@@ -22,7 +22,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <a className="skip-link" href="#main">رفتن به محتوای اصلی</a>
         <header className="site-header wrap">
           <Link className="brand" href="/" aria-label="شبکه سلامت، صفحه اصلی"><span className="brand-mark" aria-hidden="true">✦</span>شبکه سلامت</Link>
-          <nav aria-label="راهبری اصلی"><Link href="/clinics">کلینیک‌ها</Link><Link href="/clinic-application">عضویت کلینیک</Link><Link href="/workspace">فضای همکاری</Link></nav>
+          <nav aria-label="راهبری اصلی"><Link href="/clinics">کلینیک‌ها</Link><Link href="/patient">پیگیری نوبت</Link><Link href="/clinic-application">عضویت کلینیک</Link><Link href="/workspace">فضای همکاری</Link></nav>
           <Link className="button small" href="/login">ورود</Link>
         </header>
         <PwaControls /><main id="main">{children}</main>

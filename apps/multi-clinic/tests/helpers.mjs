@@ -4,6 +4,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { readFile, readdir } from "node:fs/promises";
 import assert from "node:assert/strict";
 export async function testDatabase() {
+  if (!process.env.NODE_ENV) process.env.NODE_ENV = "test";
   assert.equal(process.env.DATABASE_URL, undefined);
   assert.equal(process.env.TEST_DATABASE_URL, undefined);
   const d = new PGlite();
