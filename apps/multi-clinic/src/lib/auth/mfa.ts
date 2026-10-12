@@ -89,6 +89,18 @@ async function requireAdmin(userId: string) {
   if (!user || user.role !== "platform_admin" || user.disabled)
     throw new Error("Not authorized");
 }
+type MfaTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+async function lockAdmin(tx: MfaTransaction, userId: string) {
+  // Enrollment and verification always acquire the user row before its MFA row.
+  // The user lock also keeps role/disable changes out of the transaction.
+  const [user] = await tx
+    .select({ role: users.platformRole, disabled: users.disabledAt })
+    .from(users)
+    .where(eq(users.id, userId))
+    .for("update");
+  if (!user || user.role !== "platform_admin" || user.disabled)
+    throw new Error("Not authorized");
+}
 function matchingStep(secret: string, code: string, lastStep: number) {
   if (!/^\d{6}$/.test(code)) return null;
   const step = Math.floor(Date.now() / 30000);
@@ -119,11 +131,12 @@ export async function beginMfaEnrollment(userId: string) {
   const secret = encode(randomBytes(20));
   const encrypted = encryptMfaSecret(secret);
   await db.transaction(async (tx) => {
-    await tx.select().from(users).where(eq(users.id, userId)).for("update");
+    await lockAdmin(tx, userId);
     const [current] = await tx
       .select()
       .from(adminMfa)
-      .where(eq(adminMfa.userId, userId));
+      .where(eq(adminMfa.userId, userId))
+      .for("update");
     if (current?.enabledAt) throw new Error("Already enrolled");
     await tx
       .insert(adminMfa)
@@ -150,6 +163,7 @@ export async function confirmMfaEnrollment(userId: string, code: string) {
   )
     throw new Error("Unavailable");
   return db.transaction(async (tx) => {
+    await lockAdmin(tx, userId);
     const [mfa] = await tx
       .select()
       .from(adminMfa)
@@ -173,14 +187,12 @@ export async function confirmMfaEnrollment(userId: string, code: string) {
         recoveryHashes: codes.map(hashInviteToken),
       })
       .where(eq(adminMfa.userId, userId));
-    await tx
-      .insert(auditEvents)
-      .values({
-        actorUserId: userId,
-        action: "mfa.enrolled",
-        targetType: "user",
-        targetId: userId,
-      });
+    await tx.insert(auditEvents).values({
+      actorUserId: userId,
+      action: "mfa.enrolled",
+      targetType: "user",
+      targetId: userId,
+    });
     return codes;
   });
 }
@@ -203,6 +215,7 @@ export async function consumeMfaCode(userId: string, code: string) {
   )
     return false;
   return db.transaction(async (tx) => {
+    await lockAdmin(tx, userId);
     const [mfa] = await tx
       .select()
       .from(adminMfa)

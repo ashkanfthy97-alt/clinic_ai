@@ -14,7 +14,10 @@ import {
 } from "@/lib/notifications/email-provider";
 import { hashInviteToken, newOpaqueToken } from "./crypto";
 import { hashPassword } from "./password";
-import { consumeAuthRateLimit } from "./rate-limit";
+import {
+  canAttemptRateLimitedRequest,
+  consumeAuthRateLimit,
+} from "./rate-limit";
 const response = {
   ok: true,
   message: "اگر حساب واجد شرایط باشد، راهنمای بازیابی ارسال می‌شود.",
@@ -69,6 +72,7 @@ export async function requestPasswordRecovery(
 export async function completePasswordRecovery(
   token: string,
   password: string,
+  request?: Request,
 ) {
   if (
     !/^[A-Za-z0-9_-]{43}$/.test(token) ||
@@ -78,14 +82,23 @@ export async function completePasswordRecovery(
     return false;
   if (
     !(await consumeAuthRateLimit({
-      scope: "password_reset_token",
-      identifier: token,
-      maximum: 5,
+      scope: "password_reset_request",
+      identifier: "staff_password_recovery",
+      maximum: 30,
       windowMs: 900000,
     }))
   )
     return false;
-  const passwordHash = await hashPassword(password);
+  // The fixed aggregate bucket also bounds direct service callers and requests
+  // without a trustworthy proxy address. Random tokens never create buckets.
+  if (
+    request &&
+    !(await canAttemptRateLimitedRequest(request, {
+      scope: "password_reset_ip",
+      maximum: 10,
+    }))
+  )
+    return false;
   return db.transaction(async (tx) => {
     const [recovery] = await tx
       .select()
@@ -101,6 +114,9 @@ export async function completePasswordRecovery(
       .for("update");
     if (!user || user.disabledAt || user.platformRole !== "member")
       return false;
+    // Hold the token and account locks before doing expensive password work.
+    // Unknown, expired and consumed capabilities never reach scrypt.
+    const passwordHash = await hashPassword(password);
     await tx.update(users).set({ passwordHash }).where(eq(users.id, user.id));
     await tx
       .update(passwordRecoveryTokens)
@@ -110,14 +126,12 @@ export async function completePasswordRecovery(
       .update(sessions)
       .set({ revokedAt: new Date() })
       .where(eq(sessions.userId, user.id));
-    await tx
-      .insert(auditEvents)
-      .values({
-        actorUserId: user.id,
-        action: "password.recovered",
-        targetType: "user",
-        targetId: user.id,
-      });
+    await tx.insert(auditEvents).values({
+      actorUserId: user.id,
+      action: "password.recovered",
+      targetType: "user",
+      targetId: user.id,
+    });
     return true;
   });
 }

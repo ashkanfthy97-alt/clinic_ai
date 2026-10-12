@@ -14,7 +14,7 @@ export async function POST(request: Request) {
     if (
       !token ||
       !password ||
-      !(await completePasswordRecovery(token, password))
+      !(await completePasswordRecovery(token, password, request))
     )
       return genericFailure();
     return Response.json(

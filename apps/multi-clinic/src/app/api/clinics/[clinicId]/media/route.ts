@@ -43,17 +43,23 @@ export async function POST(
       typeof base64 !== "string" ||
       base64.length > Math.ceil(MAX_MEDIA_BYTES / 3) * 4 ||
       !base64.length ||
-      !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(
-        base64,
-      ) ||
       alt === null ||
       !contentType ||
       typeof body.decorative !== "boolean"
     )
       return genericFailure();
+    // Node's decoder is permissive; a bounded canonical round-trip rejects
+    // whitespace, invalid alphabet/padding and nonzero unused bits in linear time.
+    const data = Buffer.from(base64, "base64");
+    if (
+      !data.length ||
+      data.length > MAX_MEDIA_BYTES ||
+      data.toString("base64") !== base64
+    )
+      return genericFailure();
     const result = await new LocalClinicMediaStorage().put({
       scope,
-      data: Buffer.from(base64, "base64"),
+      data,
       contentType,
       alt,
       decorative: body.decorative,
