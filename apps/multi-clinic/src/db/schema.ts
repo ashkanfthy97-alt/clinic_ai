@@ -703,6 +703,7 @@ export const appointments = pgTable("appointments", {
   uniqueIndex("appointments_patient_tehran_date_unique").on(t.patientLookupHash, t.tehranDate),
   index("appointments_clinic_branch_start_idx").on(t.clinicId, t.branchId, t.startsAt),
   index("appointments_patient_start_idx").on(t.patientId, t.startsAt),
+  uniqueIndex("appointments_clinic_id_patient_unique").on(t.clinicId, t.id, t.patientId),
   check("appointments_time_bounds_check", sql`${t.endsAt} > ${t.startsAt} AND ${t.tehranDate} ~ '^\\d{4}-\\d{2}-\\d{2}$'`),
   check("appointments_cancellation_hours_check", sql`${t.patientCancellationHours} BETWEEN 0 AND 720`),
 ]);
@@ -740,6 +741,62 @@ export const appointmentStatusHistory = pgTable("appointment_status_history", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const clinicalNotes = pgTable("clinical_notes", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  clinicId: uuid("clinic_id").notNull(),
+  patientId: uuid("patient_id").notNull().references(() => patientIdentities.id, { onDelete: "restrict" }),
+  appointmentId: uuid("appointment_id").notNull().references(() => appointments.id, { onDelete: "restrict" }),
+  practitionerId: uuid("practitioner_id").notNull().references(() => clinicPractitioners.id, { onDelete: "restrict" }),
+  specialty: text("specialty").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  foreignKey({ columns: [t.clinicId, t.practitionerId], foreignColumns: [clinicPractitioners.clinicId, clinicPractitioners.id] }),
+  foreignKey({ columns: [t.clinicId, t.appointmentId, t.patientId], foreignColumns: [appointments.clinicId, appointments.id, appointments.patientId] }),
+  index("clinical_notes_patient_clinic_idx").on(t.patientId, t.clinicId, t.createdAt),
+  index("clinical_notes_appointment_idx").on(t.appointmentId),
+  check("clinical_notes_specialty_nonempty_check", sql`length(trim(${t.specialty})) > 0`),
+]);
+
+export const clinicalNoteRevisions = pgTable("clinical_note_revisions", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  noteId: uuid("note_id").notNull().references(() => clinicalNotes.id, { onDelete: "cascade" }),
+  revision: integer("revision").notNull(),
+  contentCiphertext: text("content_ciphertext").notNull(),
+  actorUserId: uuid("actor_user_id").notNull().references(() => users.id, { onDelete: "restrict" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("clinical_note_revisions_note_revision_unique").on(t.noteId, t.revision),
+  check("clinical_note_revisions_revision_positive_check", sql`${t.revision} > 0`),
+]);
+
+export const dentalCharts = pgTable("dental_charts", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  clinicId: uuid("clinic_id").notNull(),
+  patientId: uuid("patient_id").notNull().references(() => patientIdentities.id, { onDelete: "restrict" }),
+  appointmentId: uuid("appointment_id").notNull().references(() => appointments.id, { onDelete: "restrict" }),
+  practitionerId: uuid("practitioner_id").notNull().references(() => clinicPractitioners.id, { onDelete: "restrict" }),
+  specialty: text("specialty").notNull().default("دندان‌پزشکی"),
+  chartCiphertext: text("chart_ciphertext").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  foreignKey({ columns: [t.clinicId, t.practitionerId], foreignColumns: [clinicPractitioners.clinicId, clinicPractitioners.id] }),
+  foreignKey({ columns: [t.clinicId, t.appointmentId, t.patientId], foreignColumns: [appointments.clinicId, appointments.id, appointments.patientId] }),
+  uniqueIndex("dental_charts_clinic_patient_unique").on(t.clinicId, t.patientId),
+  check("dental_charts_specialty_check", sql`${t.specialty} = 'دندان‌پزشکی'`),
+]);
+
+export const assistantConfirmations = pgTable("assistant_confirmations", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  tokenHash: text("token_hash").notNull().unique(),
+  actorUserId: uuid("actor_user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  clinicId: uuid("clinic_id").notNull().references(() => clinics.id, { onDelete: "cascade" }),
+  role: clinicMembershipRoleEnum("role").notNull(),
+  payloadHash: text("payload_hash").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  consumedAt: timestamp("consumed_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("assistant_confirmations_actor_clinic_idx").on(t.actorUserId, t.clinicId, t.expiresAt)]);
+
 export const schema = {
   clinicPractitioners,
   services,
@@ -754,6 +811,10 @@ export const schema = {
   appointments,
   appointmentRequests,
   appointmentStatusHistory,
+  clinicalNotes,
+  clinicalNoteRevisions,
+  dentalCharts,
+  assistantConfirmations,
   adminMfa,
   passwordRecoveryTokens,
   clinicMedia,

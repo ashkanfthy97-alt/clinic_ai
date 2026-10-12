@@ -1,0 +1,3 @@
+CREATE UNIQUE INDEX "appointments_clinic_id_patient_unique" ON "appointments" USING btree ("clinic_id","id","patient_id");--> statement-breakpoint
+ALTER TABLE "clinical_notes" ADD CONSTRAINT "clinical_notes_clinic_id_appointment_id_patient_id_appointments_clinic_id_id_patient_id_fk" FOREIGN KEY ("clinic_id","appointment_id","patient_id") REFERENCES "public"."appointments"("clinic_id","id","patient_id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "dental_charts" ADD CONSTRAINT "dental_charts_clinic_id_appointment_id_patient_id_appointments_clinic_id_id_patient_id_fk" FOREIGN KEY ("clinic_id","appointment_id","patient_id") REFERENCES "public"."appointments"("clinic_id","id","patient_id") ON DELETE no action ON UPDATE no action;

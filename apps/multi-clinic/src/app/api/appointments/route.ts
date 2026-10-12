@@ -15,7 +15,7 @@ export async function GET(request: Request) {
   try {
     const identity = await patient(request);
     if (!identity) return genericFailure(401);
-    const rows = await db.select({ id: appointments.id, referenceCode: appointments.referenceCode, startsAt: appointments.startsAt, endsAt: appointments.endsAt, status: appointments.status, patientCancellationHours: appointments.patientCancellationHours, clinicName: clinics.name, branchName: clinicBranches.name, practitionerName: clinicPractitioners.displayName, serviceName: services.name, timeZone: appointments.timeZone })
+    const rows = await db.select({ id: appointments.id, clinicId: appointments.clinicId, referenceCode: appointments.referenceCode, startsAt: appointments.startsAt, endsAt: appointments.endsAt, status: appointments.status, patientCancellationHours: appointments.patientCancellationHours, clinicName: clinics.name, branchName: clinicBranches.name, practitionerName: clinicPractitioners.displayName, serviceName: services.name, timeZone: appointments.timeZone })
       .from(appointments).innerJoin(clinics, eq(clinics.id, appointments.clinicId)).innerJoin(clinicBranches, eq(clinicBranches.id, appointments.branchId)).innerJoin(clinicPractitioners, eq(clinicPractitioners.id, appointments.practitionerId)).innerJoin(services, eq(services.id, appointments.serviceId)).where(eq(appointments.patientId, identity.id)).orderBy(asc(appointments.startsAt)).limit(100);
     const now = Date.now();
     const appointmentItems = rows.map((row) => ({ ...row, canCancel: ["confirmed", "pending_confirmation"].includes(row.status) && row.startsAt.getTime() - now >= row.patientCancellationHours * 60 * 60_000 }));

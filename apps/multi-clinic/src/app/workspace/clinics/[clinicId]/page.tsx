@@ -8,6 +8,8 @@ import {
 import { getClinicForMember, listClinicMembers } from "@/lib/tenancy/queries";
 import { ApiForm } from "@/components/api-form";
 import { listStaffInvitations } from "@/lib/clinics/operations";
+import { getClinicAggregateReport, getClinicReadiness } from "@/lib/clinical/readiness";
+import { AssistantPanel } from "@/components/assistant-panel";
 
 export const dynamic = "force-dynamic";
 const labels = {
@@ -43,6 +45,10 @@ export default async function ClinicWorkspacePage({
   const members = scope.role === "owner" ? await listClinicMembers(scope) : [];
   const invitations =
     scope.role === "owner" ? await listStaffInvitations(scope) : [];
+  const readiness = ["owner", "manager"].includes(scope.role) ? await getClinicReadiness(scope) : null;
+  const reportWindowEnd = new Date();
+  const reportWindowStart = new Date(reportWindowEnd.getTime() - 30 * 86400_000);
+  const report = ["owner", "manager"].includes(scope.role) ? await getClinicAggregateReport(scope, reportWindowStart, reportWindowEnd) : null;
   return (
     <section className="wrap page-section">
       <p className="eyebrow">فضای {labels[scope.role]}</p>
@@ -56,6 +62,7 @@ export default async function ClinicWorkspacePage({
           { path: "practitioners", label: "پزشکان" },
           { path: "services", label: "خدمات" },
           { path: "schedules", label: "برنامه و زمان آزاد" },
+          ...(scope.role === "doctor" ? [{ path: "clinical", label: "پرونده‌های درمانی مجاز" }] : []),
           ...(["owner", "manager", "receptionist"].includes(scope.role) ? [{ path: "requests", label: "درخواست‌های تماس" }] : []),
         ].map((item) => (
           <Link
@@ -75,6 +82,17 @@ export default async function ClinicWorkspacePage({
           صفحه عمومی کلینیک
         </Link>
       </article>
+      {readiness && report && (
+        <section aria-labelledby="readiness-title" className="entry-card">
+          <h2 id="readiness-title">آمادگی کلینیک</h2>
+          <p>{readiness.publicListingReady ? "صفحهٔ عمومی آمادهٔ نمایش است." : "پروفایل عمومی هنوز منتشر نشده است."}</p>
+          <p>{readiness.bookingReady ? "رزرو آنلاین آماده است." : "برای فعال‌شدن رزرو، موارد زیر را کامل کنید."}</p>
+          <ul>{readiness.checks.map((check) => <li key={check.key}>{check.ready ? "✓" : "○"} {check.label}</li>)}</ul>
+          <h3>گزارش تجمیعی ۳۰ روز اخیر</h3>
+          <p>نوبت‌ها: {Object.values(report.appointments).reduce((sum, count) => sum + count, 0)} · درخواست‌های تماس: {Object.values(report.contactRequests).reduce((sum, count) => sum + count, 0)}</p>
+        </section>
+      )}
+      {scope.role === "receptionist" && <AssistantPanel clinicId={clinicId} role="receptionist" />}
       {scope.role === "owner" && (
         <Link className="button" href={`/workspace/clinics/${clinicId}/media`}>
           ویرایش پروفایل و تصویرها

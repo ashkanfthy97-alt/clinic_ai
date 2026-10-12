@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { getPublicClinic } from "@/lib/tenancy/public";
 import { getPublicBookingCatalog } from "@/lib/tenancy/public";
 import { BookingFlow } from "@/components/booking-flow";
+import { AssistantPanel } from "@/components/assistant-panel";
 
 export const dynamic = "force-dynamic";
 
@@ -86,6 +87,7 @@ export default async function ClinicPage({
         </article>
       )}
       <BookingFlow clinicId={clinic.id} branches={booking.branches} combinations={booking.combinations} />
+      <AssistantPanel clinicId={clinic.id} role="patient" />
     </section>
   );
 }
