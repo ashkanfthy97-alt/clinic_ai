@@ -21,6 +21,7 @@ export type ClinicalAuthorization = {
   readonly role: "owner" | "manager" | "doctor" | "receptionist" | "patient";
   readonly practitionerId: string | null;
   readonly specialty: string | null;
+  readonly appointmentId: string | null;
 };
 type Connection = Pick<typeof db, "select">;
 
@@ -35,17 +36,19 @@ export async function requireClinicalAccess(
   action: ClinicalAction,
   connection: Connection = db,
   lockMembership = false,
+  encounter?: { appointmentId: string; lock: boolean },
 ): Promise<ClinicalAuthorization> {
   if (!uuid(patientId) || !uuid(clinicId)) throw new AuthorizationError();
   if ("kind" in actor) {
     if (actor.kind !== "patient" || action !== "read_records") throw new AuthorizationError();
     const patient = await resolvePatientSession(actor.token);
     if (!patient || patient.id !== patientId) throw new AuthorizationError();
-    const [hasAppointment] = await connection.select({ id: appointments.id }).from(appointments)
-      .where(and(eq(appointments.clinicId, clinicId), eq(appointments.patientId, patientId), inArray(appointments.status, ["confirmed", "arrived", "completed", "no_show"])))
+    const patientAppointmentQuery = connection.select({ id: appointments.id }).from(appointments)
+      .where(and(eq(appointments.clinicId, clinicId), eq(appointments.patientId, patientId), inArray(appointments.status, ["confirmed", "arrived", "completed", "no_show"]), ...(encounter ? [eq(appointments.id, encounter.appointmentId)] : [])))
       .limit(1);
+    const [hasAppointment] = await (encounter?.lock ? patientAppointmentQuery.for("update", { of: appointments }) : patientAppointmentQuery);
     if (!hasAppointment) throw new AuthorizationError();
-    return { patientId, clinicId, actorUserId: null, actorPatientId: patient.id, role: "patient", practitionerId: null, specialty: null };
+    return { patientId, clinicId, actorUserId: null, actorPatientId: patient.id, role: "patient", practitionerId: null, specialty: null, appointmentId: hasAppointment.id };
   }
 
   await assertClinicScope(actor, ["owner", "manager", "doctor", "receptionist"], connection, lockMembership);
@@ -56,10 +59,11 @@ export async function requireClinicalAccess(
       .where(and(eq(appointments.clinicId, clinicId), eq(appointments.patientId, patientId), inArray(appointments.status, ["confirmed", "arrived", "completed", "no_show"])))
       .limit(1);
     if (!appointment || actor.clinicId !== clinicId) throw new AuthorizationError();
-    return { patientId, clinicId, actorUserId: actor.userId, actorPatientId: null, role: actor.role, practitionerId: null, specialty: null };
+    return { patientId, clinicId, actorUserId: actor.userId, actorPatientId: null, role: actor.role, practitionerId: null, specialty: null, appointmentId: appointment.id };
   }
   if (actor.role !== "doctor" || actor.clinicId !== clinicId) throw new AuthorizationError();
-  const [assigned] = await connection.select({ id: clinicPractitioners.id, specialty: clinicPractitioners.specialty })
+  if (["write_note", "read_dental_chart", "write_dental_chart"].includes(action) && !encounter?.appointmentId) throw new AuthorizationError();
+  const assignedQuery = connection.select({ id: clinicPractitioners.id, specialty: clinicPractitioners.specialty, appointmentId: appointments.id })
     .from(clinicPractitioners).innerJoin(appointments, and(
       eq(appointments.practitionerId, clinicPractitioners.id),
       eq(appointments.clinicId, clinicPractitioners.clinicId),
@@ -68,8 +72,10 @@ export async function requireClinicalAccess(
       eq(clinicPractitioners.userId, actor.userId), eq(clinicPractitioners.clinicId, clinicId),
       eq(clinicPractitioners.active, true), eq(appointments.patientId, patientId),
       inArray(appointments.status, ["confirmed", "arrived", "completed"]),
+      ...(encounter ? [eq(appointments.id, encounter.appointmentId)] : []),
     )).limit(1);
+  const [assigned] = await (encounter?.lock ? assignedQuery.for("update", { of: appointments }) : assignedQuery);
   if (!assigned) throw new AuthorizationError();
   if ((action === "read_dental_chart" || action === "write_dental_chart") && assigned.specialty !== "دندان‌پزشکی") throw new AuthorizationError();
-  return { patientId, clinicId, actorUserId: actor.userId, actorPatientId: null, role: actor.role, practitionerId: assigned.id, specialty: assigned.specialty };
+  return { patientId, clinicId, actorUserId: actor.userId, actorPatientId: null, role: actor.role, practitionerId: assigned.id, specialty: assigned.specialty, appointmentId: assigned.appointmentId };
 }

@@ -16,8 +16,8 @@ function allowed(role: "doctor" | "receptionist", tool: AssistantToolName) {
 export async function runClinicAssistantTool(scope: AuthorizedClinicScope, tool: AssistantToolName, args: Record<string, unknown>) {
   if ((scope.role !== "doctor" && scope.role !== "receptionist") || !allowed(scope.role, tool)) throw new AuthorizationError();
   if (scope.role === "doctor" && tool === "read_clinical_record") {
-    if (!boundedId(args.patientId)) throw new Error("Invalid assistant input");
-    const notes = await getClinicalNotes(scope, args.patientId, scope.clinicId);
+    if (!boundedId(args.patientId) || !boundedId(args.appointmentId)) throw new Error("Invalid assistant input");
+    const notes = await getClinicalNotes(scope, args.patientId, scope.clinicId, args.appointmentId);
     return { notes: notes.map((note) => ({ appointmentId: note.appointmentId, specialty: note.specialty, revisions: note.revisions })) };
   }
   if (scope.role === "receptionist" && tool === "queue_summary") {

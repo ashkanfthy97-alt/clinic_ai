@@ -43,6 +43,16 @@ test("AI write confirmations are one-use, payload-bound, short-lived, and reauth
     assert.equal((await call({ action: "confirm_draft", patientId, appointmentId, body: "یادداشت", confirmationToken })).status, 403);
     assert.equal((await f.d.query("SELECT count(*)::int AS count FROM clinical_notes")).rows[0].count, 1);
 
+    const anotherAppointmentId = (await f.d.query("INSERT INTO appointments(clinic_id,branch_id,practitioner_id,service_id,patient_id,patient_lookup_hash,tehran_date,starts_at,ends_at,time_zone,status,idempotency_hash,booking_policy_snapshot,cancellation_policy_snapshot,consent_version,reference_code) VALUES ($1,$2,$3,$4,$5,'lookup','2026-10-14',now(),now()+interval '30 minutes','Asia/Tehran','confirmed','idem-second','manual','policy','v1','reference-second') RETURNING id", [f.a, f.branchA, practitioner, service, patientId])).rows[0].id;
+    const canceledEncounterProposal = await call({ tool: "draft_note", patientId, appointmentId: anotherAppointmentId, body: "یادداشت نوبت دوم" });
+    assert.equal(canceledEncounterProposal.status, 200);
+    const { confirmationToken: canceledEncounterToken } = await canceledEncounterProposal.json();
+    await f.d.query("UPDATE appointments SET status='cancelled_by_patient' WHERE id=$1", [anotherAppointmentId]);
+    const stillAuthorizedAppointmentId = (await f.d.query("SELECT id FROM appointments WHERE patient_id=$1 AND id<>$2 AND status='confirmed' LIMIT 1", [patientId, anotherAppointmentId])).rows[0].id;
+    assert.equal(stillAuthorizedAppointmentId, appointmentId);
+    assert.equal((await call({ action: "confirm_draft", patientId, appointmentId: anotherAppointmentId, body: "یادداشت نوبت دوم", confirmationToken: canceledEncounterToken })).status, 403);
+    assert.equal((await f.d.query("SELECT count(*)::int AS count FROM clinical_notes")).rows[0].count, 1);
+
     const token = await confirmation.issueAssistantConfirmation(f.doctor.scope, payload);
     await assert.rejects(() => confirmation.consumeAssistantConfirmation(f.doctor.scope, token, { ...payload, body: "متن عوض‌شده" }, async () => "ran"));
     assert.equal(await confirmation.consumeAssistantConfirmation(f.doctor.scope, token, payload, async () => "saved"), "saved");

@@ -42,6 +42,15 @@ test("clinical records are limited to the patient, assigned doctor, and specialt
     const revision = await records.appendClinicalNoteRevision(f.doctor.scope, { clinicId: f.a, patientId: patients[0], noteId: note.id, body: "اصلاح محرمانه" });
     assert.equal(revision.revision, 2);
     assert.equal((await records.getClinicalNotes(f.doctor.scope, patients[0], f.a))[0].revisions.length, 2);
+    const appointmentForRevision = (await f.d.query("SELECT id FROM appointments WHERE patient_id=$1", [patients[0]])).rows[0].id;
+    const alternateAppointmentId = (await f.d.query(
+      "INSERT INTO appointments(clinic_id,branch_id,practitioner_id,service_id,patient_id,patient_lookup_hash,tehran_date,starts_at,ends_at,time_zone,status,idempotency_hash,booking_policy_snapshot,cancellation_policy_snapshot,consent_version,reference_code) VALUES ($1,$2,$3,$4,$5,'lookup-0','2026-10-14',now(),now()+interval '30 minutes','Asia/Tehran','confirmed','idem-revision-alternate','manual','policy','v1','ref-revision-alternate') RETURNING id",
+      [f.a, f.branchA, practitioner, service, patients[0]],
+    )).rows[0].id;
+    await f.d.query("UPDATE appointments SET status='cancelled_by_patient' WHERE id=$1", [appointmentForRevision]);
+    await assert.rejects(() => records.appendClinicalNoteRevision(f.doctor.scope, { clinicId: f.a, patientId: patients[0], noteId: note.id, body: "نباید ثبت شود" }));
+    await f.d.query("UPDATE appointments SET status='confirmed' WHERE id=$1", [appointmentForRevision]);
+    await f.d.query("UPDATE appointments SET status='cancelled_by_patient' WHERE id=$1", [alternateAppointmentId]);
     const patientSessions = await import("../src/lib/patients/session.ts");
     const patientSession = await patientSessions.createPatientSession(patients[0]);
     assert.equal((await records.getClinicalNotes({ kind: "patient", token: patientSession.token }, patients[0], f.a)).length, 1);
@@ -58,12 +67,13 @@ test("clinical records are limited to the patient, assigned doctor, and specialt
       teeth: [{ tooth: 11, surface: "occlusal", condition: "caries" }],
     });
     assert.equal(chart.teeth.length, 1);
-    await assert.rejects(() => records.getDentalChart(f.doctor.scope, patients[1], f.a));
+    const patientTwoAppointmentId = (await f.d.query("SELECT id FROM appointments WHERE patient_id=$1", [patients[1]])).rows[0].id;
+    await assert.rejects(() => records.getDentalChart(f.doctor.scope, patients[1], f.a, patientTwoAppointmentId));
     const sessionApi = await import("../src/lib/auth/session.ts");
     const otherSession = await sessionApi.createSession(otherDoctor);
     const otherScope = await f.withRequest(f.mutation("/test", {}, `${sessionApi.sessionCookieName()}=${otherSession.token}`), () => f.requireClinicMembership(f.a, ["doctor"]));
     assert.deepEqual(await records.getClinicalNotes(otherScope, patients[1], f.a), []);
-    await assert.rejects(() => records.getDentalChart(otherScope, patients[1], f.a));
+    await assert.rejects(() => records.getDentalChart(otherScope, patients[1], f.a, patientTwoAppointmentId));
     assert.equal(JSON.stringify((await f.d.query("SELECT metadata FROM audit_events WHERE target_type='clinical_note'")).rows).includes("محرمانه"), false);
   } finally { await f.d.close(); }
 });

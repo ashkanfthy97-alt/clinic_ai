@@ -22,7 +22,7 @@ export async function POST(request: Request, context: { params: Promise<{ clinic
       if (scope.role !== "doctor") throw new AuthorizationError();
       const patientId = String(body.patientId ?? ""), appointmentId = String(body.appointmentId ?? ""), noteBody = boundedText(body.body, 12000);
       if (!isUuid(patientId) || !isUuid(appointmentId) || !noteBody || typeof body.confirmationToken !== "string") return genericFailure();
-      const auth = await requireClinicalAccess(scope, patientId, clinicId, "write_note");
+      const auth = await requireClinicalAccess(scope, patientId, clinicId, "write_note", undefined, false, { appointmentId, lock: false });
       if (!auth.specialty) throw new AuthorizationError();
       const payload = { patientId, clinicId, appointmentId, specialty: auth.specialty, body: noteBody };
       const note = await consumeAssistantConfirmation(scope, body.confirmationToken, payload, (tx) => createClinicalNoteInTransaction(scope, payload, tx));
@@ -32,7 +32,7 @@ export async function POST(request: Request, context: { params: Promise<{ clinic
       if (scope.role !== "doctor") throw new AuthorizationError();
       const patientId = String(body.patientId ?? ""), appointmentId = String(body.appointmentId ?? ""), noteBody = boundedText(body.body, 12000);
       if (!isUuid(patientId) || !isUuid(appointmentId) || !noteBody) return genericFailure();
-      const auth = await requireClinicalAccess(scope, patientId, clinicId, "write_note");
+      const auth = await requireClinicalAccess(scope, patientId, clinicId, "write_note", undefined, false, { appointmentId, lock: false });
       if (!auth.specialty) throw new AuthorizationError();
       const payload = { patientId, clinicId, appointmentId, specialty: auth.specialty, body: noteBody };
       const confirmationToken = await issueAssistantConfirmation(scope, payload);

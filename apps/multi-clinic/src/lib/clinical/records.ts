@@ -38,9 +38,9 @@ function validateTeeth(value: unknown): DentalChart {
 export type DentalChart = { teeth: Array<{ tooth: number; surface: string; condition: string }> };
 type NoteInput = { patientId: string; clinicId: string; appointmentId: string; specialty: string; body: string };
 async function assertEncounter(connection: Pick<typeof db, "select">, auth: ClinicalAuthorization, appointmentId: string) {
-  if (!auth.practitionerId || !auth.actorUserId) throw new AuthorizationError();
+  if (!auth.practitionerId || !auth.actorUserId || auth.appointmentId !== appointmentId) throw new AuthorizationError();
   const [encounter] = await connection.select({ id: appointments.id, practitionerId: appointments.practitionerId })
-    .from(appointments).where(and(eq(appointments.id, appointmentId), eq(appointments.clinicId, auth.clinicId), eq(appointments.patientId, auth.patientId), eq(appointments.practitionerId, auth.practitionerId))).limit(1);
+    .from(appointments).where(and(eq(appointments.id, appointmentId), eq(appointments.clinicId, auth.clinicId), eq(appointments.patientId, auth.patientId), eq(appointments.practitionerId, auth.practitionerId), inArray(appointments.status, ["confirmed", "arrived", "completed"]))).for("update").limit(1);
   if (!encounter) throw new AuthorizationError();
 }
 async function addSafeAudit(connection: Pick<typeof db, "insert">, auth: ClinicalAuthorization, action: string, targetId: string, revision?: number) {
@@ -57,7 +57,7 @@ export async function createClinicalNote(actor: ClinicalActor, input: NoteInput)
 
 export async function createClinicalNoteInTransaction(actor: ClinicalActor, input: NoteInput, tx: ClinicalTx) {
   const body = boundedBody(input.body);
-  const auth = await requireClinicalAccess(actor, input.patientId, input.clinicId, "write_note", tx, true);
+  const auth = await requireClinicalAccess(actor, input.patientId, input.clinicId, "write_note", tx, true, { appointmentId: input.appointmentId, lock: true });
   if (input.specialty !== auth.specialty) throw new AuthorizationError();
   await assertEncounter(tx, auth, input.appointmentId);
   const [note] = await tx.insert(clinicalNotes).values({
@@ -72,10 +72,14 @@ export async function createClinicalNoteInTransaction(actor: ClinicalActor, inpu
 export async function appendClinicalNoteRevision(actor: ClinicalActor, input: { patientId: string; clinicId: string; noteId: string; body: string }) {
   const body = boundedBody(input.body);
   return db.transaction(async (tx) => {
-    const auth = await requireClinicalAccess(actor, input.patientId, input.clinicId, "write_note", tx, true);
-    const [note] = await tx.select({ id: clinicalNotes.id, practitionerId: clinicalNotes.practitionerId, specialty: clinicalNotes.specialty })
+    const [existingNote] = await tx.select({ id: clinicalNotes.id, appointmentId: clinicalNotes.appointmentId })
+      .from(clinicalNotes).where(and(eq(clinicalNotes.id, input.noteId), eq(clinicalNotes.patientId, input.patientId), eq(clinicalNotes.clinicId, input.clinicId))).limit(1);
+    if (!existingNote) throw new AuthorizationError();
+    const auth = await requireClinicalAccess(actor, input.patientId, input.clinicId, "write_note", tx, true, { appointmentId: existingNote.appointmentId, lock: true });
+    const [note] = await tx.select({ id: clinicalNotes.id, appointmentId: clinicalNotes.appointmentId, practitionerId: clinicalNotes.practitionerId, specialty: clinicalNotes.specialty })
       .from(clinicalNotes).where(and(eq(clinicalNotes.id, input.noteId), eq(clinicalNotes.patientId, auth.patientId), eq(clinicalNotes.clinicId, auth.clinicId))).for("update").limit(1);
-    if (!note || note.practitionerId !== auth.practitionerId || note.specialty !== auth.specialty) throw new AuthorizationError();
+    if (!note || note.appointmentId !== auth.appointmentId || note.practitionerId !== auth.practitionerId || note.specialty !== auth.specialty) throw new AuthorizationError();
+    await assertEncounter(tx, auth, note.appointmentId);
     const [latest] = await tx.select({ revision: clinicalNoteRevisions.revision }).from(clinicalNoteRevisions)
       .where(eq(clinicalNoteRevisions.noteId, note.id)).orderBy(desc(clinicalNoteRevisions.revision)).limit(1);
     const revision = (latest?.revision ?? 0) + 1;
@@ -85,10 +89,10 @@ export async function appendClinicalNoteRevision(actor: ClinicalActor, input: { 
   });
 }
 
-export async function getClinicalNotes(actor: ClinicalActor, patientId: string, clinicId: string) {
-  const auth = await requireClinicalAccess(actor, patientId, clinicId, "read_records");
+export async function getClinicalNotes(actor: ClinicalActor, patientId: string, clinicId: string, appointmentId?: string) {
+  const auth = await requireClinicalAccess(actor, patientId, clinicId, "read_records", db, false, appointmentId ? { appointmentId, lock: false } : undefined);
   const notes = await db.select({ id: clinicalNotes.id, appointmentId: clinicalNotes.appointmentId, practitionerId: clinicalNotes.practitionerId, specialty: clinicalNotes.specialty, createdAt: clinicalNotes.createdAt })
-    .from(clinicalNotes).where(and(eq(clinicalNotes.clinicId, auth.clinicId), eq(clinicalNotes.patientId, auth.patientId)))
+    .from(clinicalNotes).where(and(eq(clinicalNotes.clinicId, auth.clinicId), eq(clinicalNotes.patientId, auth.patientId), ...(appointmentId ? [eq(clinicalNotes.appointmentId, appointmentId)] : [])))
     .orderBy(desc(clinicalNotes.createdAt)).limit(50);
   const result = [];
   for (const note of notes) {
@@ -112,7 +116,7 @@ export async function listDoctorClinicalAppointments(scope: AuthorizedClinicScop
 export async function saveDentalChart(actor: ClinicalActor, input: { patientId: string; clinicId: string; appointmentId: string; teeth: DentalChart["teeth"] }) {
   const chart = validateTeeth({ teeth: input.teeth });
   return db.transaction(async (tx) => {
-    const auth = await requireClinicalAccess(actor, input.patientId, input.clinicId, "write_dental_chart", tx, true);
+    const auth = await requireClinicalAccess(actor, input.patientId, input.clinicId, "write_dental_chart", tx, true, { appointmentId: input.appointmentId, lock: true });
     await assertEncounter(tx, auth, input.appointmentId);
     const [saved] = await tx.insert(dentalCharts).values({ clinicId: auth.clinicId, patientId: auth.patientId, appointmentId: input.appointmentId, practitionerId: auth.practitionerId!, specialty: auth.specialty!, chartCiphertext: encrypt(JSON.stringify(chart)) })
       .onConflictDoUpdate({ target: [dentalCharts.clinicId, dentalCharts.patientId], set: { appointmentId: input.appointmentId, practitionerId: auth.practitionerId!, chartCiphertext: encrypt(JSON.stringify(chart)), updatedAt: new Date() } })
@@ -122,8 +126,8 @@ export async function saveDentalChart(actor: ClinicalActor, input: { patientId: 
   });
 }
 
-export async function getDentalChart(actor: ClinicalActor, patientId: string, clinicId: string) {
-  const auth = await requireClinicalAccess(actor, patientId, clinicId, "read_dental_chart");
+export async function getDentalChart(actor: ClinicalActor, patientId: string, clinicId: string, appointmentId: string) {
+  const auth = await requireClinicalAccess(actor, patientId, clinicId, "read_dental_chart", db, false, { appointmentId, lock: false });
   const [row] = await db.select({ id: dentalCharts.id, chartCiphertext: dentalCharts.chartCiphertext, updatedAt: dentalCharts.updatedAt })
     .from(dentalCharts).where(and(eq(dentalCharts.clinicId, auth.clinicId), eq(dentalCharts.patientId, auth.patientId))).limit(1);
   if (!row) return null;
