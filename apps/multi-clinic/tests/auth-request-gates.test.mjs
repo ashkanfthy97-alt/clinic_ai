@@ -4,7 +4,8 @@ import { createRequire, syncBuiltinESMExports } from "node:module";
 import { randomBytes } from "node:crypto";
 import { testDatabase, mutation, withRequest } from "./helpers.mjs";
 
-test("login gates identity and aggregate requests before password work, including correct guesses", async () => {
+test("login gates identity and aggregate requests before password work, including correct guesses", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2030-01-01T00:00:00Z") });
   const d = await testDatabase();
   const crypto = createRequire(import.meta.url)("node:crypto"), original = crypto.scrypt;
   let work = 0;

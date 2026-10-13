@@ -32,9 +32,11 @@ export async function POST(request: Request) {
   if (!isSameOriginMutation(request)) return genericFailure(403);
   const body = await readJsonObject(request, 4096);
   if (!body) return genericFailure();
+  if (typeof body.expectedPatientId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.expectedPatientId)) return genericFailure(400);
   try {
     const identity = await patient(request);
     if (!identity) return genericFailure(401);
+    if (identity.id !== body.expectedPatientId) return genericFailure(401);
     const idempotencyKey = request.headers.get("idempotency-key") ?? "";
     const result = await createOnlineBooking({ clinicId: String(body.clinicId ?? ""), branchId: String(body.branchId ?? ""), practitionerId: String(body.practitionerId ?? ""), serviceId: String(body.serviceId ?? ""), start: String(body.start ?? "") }, identity, idempotencyKey, { consentVersion: String(body.consentVersion ?? "") });
     return NextResponse.json({ ok: true, appointment: { id: result.id, status: result.status, startsAt: result.startsAt, referenceCode: result.referenceCode } }, { status: 201, headers: { "Cache-Control": "no-store" } });

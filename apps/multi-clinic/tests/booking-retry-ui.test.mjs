@@ -9,7 +9,7 @@ test("booking retries preserve verified session and exact intent key; changes an
   const calls = []; let attempts = 0, nextKey = 0, expire = false;
   const fetcher = async (url, options) => {
     calls.push({ url, body: JSON.parse(options.body), key: options.headers["idempotency-key"] });
-    if (url.endsWith("/verify")) return Response.json({ ok: true });
+    if (url.endsWith("/verify")) return Response.json({ ok: true, patient: { id: "verified-patient" } });
     if (url.endsWith("/request")) return Response.json({ message: "sent" });
     attempts++;
     if (attempts === 1) throw new Error("lost response");
@@ -59,7 +59,7 @@ test("a mobile change during OTP verification cannot mark the replacement mobile
     bookings++; return Response.json({ appointment: {} });
   });
   const pending = client.book({ clinicId: "clinic", branchId: "branch", practitionerId: "doctor", serviceId: "service", start: "2030-01-01T06:00:00Z", consentVersion: "v1" }, { mobile: "09123456789", code: "123456" });
-  client.changeMobile("09123456780"); release(Response.json({ ok: true }));
+  client.changeMobile("09123456780"); release(Response.json({ ok: true, patient: { id: "verified-patient" } }));
   await assert.rejects(() => pending, /شماره/);
   assert.equal(client.isVerified("09123456780"), false); assert.equal(bookings, 0);
 });

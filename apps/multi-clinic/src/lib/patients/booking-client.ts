@@ -8,14 +8,15 @@ function newKey() { return Array.from(crypto.getRandomValues(new Uint8Array(20))
 export class BookingClient {
   private mobile: string | null = null;
   private verifiedMobile: string | null = null;
+  private verifiedPatientId: string | null = null;
   private intent = "";
   private key = "";
   constructor(private fetcher: Fetcher = fetch, private createKey: () => string = newKey) {}
   changeMobile(raw: string) {
     const mobile = normalizeIranianMobile(raw);
-    if (mobile !== this.mobile) { this.mobile = mobile; this.verifiedMobile = null; this.intent = ""; this.key = ""; }
+    if (mobile !== this.mobile) { this.mobile = mobile; this.verifiedMobile = null; this.verifiedPatientId = null; this.intent = ""; this.key = ""; }
   }
-  isVerified(raw: string) { const mobile = normalizeIranianMobile(raw); return Boolean(mobile && mobile === this.verifiedMobile); }
+  isVerified(raw: string) { const mobile = normalizeIranianMobile(raw); return Boolean(mobile && mobile === this.verifiedMobile && this.verifiedPatientId); }
   async requestCode(raw: string) {
     this.changeMobile(raw);
     const response = await this.fetcher("/api/patient/otp/request", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mobile: raw, purpose: "booking" }), cache: "no-store" });
@@ -33,11 +34,14 @@ export class BookingClient {
       if (!identity.code) throw new Error("کد یک‌بارمصرف را وارد کنید یا دوباره کد بگیرید.");
       const response = await this.fetcher("/api/patient/otp/verify", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mobile: identity.mobile, code: identity.code, purpose: "booking" }), cache: "no-store" });
       if (!response.ok) throw new Error("کد معتبر نیست یا منقضی شده؛ دوباره کد بگیرید.");
+      const verification = await response.json();
+      if (typeof verification?.patient?.id !== "string") throw new Error("تأیید هویت کامل نشد؛ دوباره کد بگیرید.");
       if (this.mobile !== mobile) throw new Error("شماره همراه تغییر کرده است؛ برای شمارهٔ جدید کد بگیرید.");
+      this.verifiedPatientId = verification.patient.id;
       this.verifiedMobile = mobile;
     }
-    const response = await this.fetcher("/api/appointments", { method: "POST", headers: { "content-type": "application/json", "idempotency-key": key }, body: JSON.stringify(input), cache: "no-store" });
-    if (response.status === 401) { this.verifiedMobile = null; throw new Error("نشست منقضی شده است؛ دوباره کد بگیرید."); }
+    const response = await this.fetcher("/api/appointments", { method: "POST", headers: { "content-type": "application/json", "idempotency-key": key }, body: JSON.stringify({ ...input, expectedPatientId: this.verifiedPatientId }), cache: "no-store" });
+    if (response.status === 401) { this.verifiedMobile = null; this.verifiedPatientId = null; throw new Error("نشست منقضی شده است؛ دوباره کد بگیرید."); }
     if (!response.ok) throw new Error(response.status === 409 ? "این زمان دیگر آزاد نیست یا سهمیهٔ روزانه استفاده شده است. انتخاب را بررسی کنید." : "ثبت انجام نشد؛ برای همین انتخاب دوباره تلاش کنید.");
     return response.json();
   }
