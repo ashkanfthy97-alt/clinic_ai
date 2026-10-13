@@ -1,0 +1,17 @@
+clinicai.ashkan9011.sbs {
+    encode zstd gzip
+    header {
+        X-Content-Type-Options nosniff
+        Referrer-Policy strict-origin-when-cross-origin
+        -Server
+    }
+    @private path /api/* /workspace* /patient* /login* /password-recovery* /invitations* /clinic-application*
+    header @private >Cache-Control "no-store"
+    request_body {
+        max_size 8MB
+    }
+    reverse_proxy 127.0.0.1:3100 {
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Real-IP {remote_host}
+    }
+}
