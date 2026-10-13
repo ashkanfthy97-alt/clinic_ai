@@ -2,7 +2,7 @@ import "server-only";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db/client";
-import { appointments, auditEvents, clinicPractitioners, clinicalNoteRevisions, clinicalNotes, dentalCharts } from "@/db/schema";
+import { appointments, auditEvents, clinicPractitioners, clinicalNoteRevisions, clinicalNotes, dentalCharts, patientIdentities } from "@/db/schema";
 import { requireClinicalAccess, type ClinicalActor, type ClinicalAuthorization } from "./access";
 import { assertClinicScope, AuthorizationError, type AuthorizedClinicScope } from "@/lib/auth/authorization";
 
@@ -113,14 +113,20 @@ export async function listDoctorClinicalAppointments(scope: AuthorizedClinicScop
     .orderBy(desc(appointments.startsAt)).limit(100);
 }
 
-export async function saveDentalChart(actor: ClinicalActor, input: { patientId: string; clinicId: string; appointmentId: string; teeth: DentalChart["teeth"] }) {
-  const chart = validateTeeth({ teeth: input.teeth });
+export async function saveDentalChart(actor: ClinicalActor, input: { patientId: string; clinicId: string; appointmentId: string; tooth: DentalChart["teeth"][number] }) {
+  const tooth = validateTeeth({ teeth: [input.tooth] }).teeth[0];
   return db.transaction(async (tx) => {
     const auth = await requireClinicalAccess(actor, input.patientId, input.clinicId, "write_dental_chart", tx, true, { appointmentId: input.appointmentId, lock: true });
     await assertEncounter(tx, auth, input.appointmentId);
-    const [saved] = await tx.insert(dentalCharts).values({ clinicId: auth.clinicId, patientId: auth.patientId, appointmentId: input.appointmentId, practitionerId: auth.practitionerId!, specialty: auth.specialty!, chartCiphertext: encrypt(JSON.stringify(chart)) })
-      .onConflictDoUpdate({ target: [dentalCharts.clinicId, dentalCharts.patientId], set: { appointmentId: input.appointmentId, practitionerId: auth.practitionerId!, chartCiphertext: encrypt(JSON.stringify(chart)), updatedAt: new Date() } })
-      .returning({ id: dentalCharts.id });
+    const [patient] = await tx.select({ id: patientIdentities.id }).from(patientIdentities).where(eq(patientIdentities.id, auth.patientId)).for("update").limit(1);
+    if (!patient) throw new AuthorizationError();
+    const [existing] = await tx.select({ id: dentalCharts.id, chartCiphertext: dentalCharts.chartCiphertext }).from(dentalCharts)
+      .where(and(eq(dentalCharts.clinicId, auth.clinicId), eq(dentalCharts.patientId, auth.patientId))).for("update").limit(1);
+    const current = existing ? validateTeeth(JSON.parse(decrypt(existing.chartCiphertext))) : { teeth: [] };
+    const chart = validateTeeth({ teeth: [...current.teeth.filter((entry) => !(entry.tooth === tooth.tooth && entry.surface === tooth.surface)), tooth] });
+    const [saved] = existing
+      ? await tx.update(dentalCharts).set({ appointmentId: input.appointmentId, practitionerId: auth.practitionerId!, specialty: auth.specialty!, chartCiphertext: encrypt(JSON.stringify(chart)), updatedAt: new Date() }).where(eq(dentalCharts.id, existing.id)).returning({ id: dentalCharts.id })
+      : await tx.insert(dentalCharts).values({ clinicId: auth.clinicId, patientId: auth.patientId, appointmentId: input.appointmentId, practitionerId: auth.practitionerId!, specialty: auth.specialty!, chartCiphertext: encrypt(JSON.stringify(chart)) }).returning({ id: dentalCharts.id });
     await tx.insert(auditEvents).values({ actorUserId: auth.actorUserId, clinicId: auth.clinicId, action: "clinical.dental_chart.updated", targetType: "dental_chart", targetId: saved.id, metadata: {} });
     return { id: saved.id, teeth: chart.teeth };
   });

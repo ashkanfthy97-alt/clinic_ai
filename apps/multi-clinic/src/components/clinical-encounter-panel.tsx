@@ -77,10 +77,8 @@ export function ClinicalEncounterPanel({ clinicId, patientId, appointmentId, spe
     const number = Number(latinDigits(tooth));
     if (!Number.isInteger(number) || !/^[1-4][1-8]$/.test(String(number)) || !chart) { setMessage("شمارهٔ دندان باید بین ۱۱ تا ۴۸ باشد."); return; }
     setBusyNote("chart"); setMessage("");
-    const teeth = chart.teeth.filter((item) => !(item.tooth === number && item.surface === surface));
-    teeth.push({ tooth: number, surface, condition });
     try {
-      const response = await fetch(dentalEndpoint, { method: "PUT", credentials: "same-origin", cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ patientId, appointmentId, teeth }) });
+      const response = await fetch(dentalEndpoint, { method: "PUT", credentials: "same-origin", cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ patientId, appointmentId, tooth: { tooth: number, surface, condition } }) });
       if (!response.ok) throw new Error();
       const data = await response.json();
       setChart(data.chart);
@@ -91,8 +89,8 @@ export function ClinicalEncounterPanel({ clinicId, patientId, appointmentId, spe
   }
 
   return <div className="clinical-encounter-panel">
-    <AssistantPanel clinicId={clinicId} role="doctor" patientId={patientId} appointmentId={appointmentId} />
-    <ApiForm endpoint={notesEndpoint} submitLabel="ثبت یادداشت درمانی" successMessage="یادداشت رمزگذاری شد و ثبت شد." refresh fixedValues={{ patientId, appointmentId, specialty }} fields={[{ name: "body", label: "یادداشت درمانی", type: "textarea", required: true, minLength: 1, maxLength: 12000 }]} />
+    <AssistantPanel clinicId={clinicId} role="doctor" patientId={patientId} appointmentId={appointmentId} onDraftSaved={() => void refresh()} />
+    <ApiForm endpoint={notesEndpoint} submitLabel="ثبت یادداشت درمانی" successMessage="یادداشت رمزگذاری شد و ثبت شد." refresh onSuccess={() => void refresh()} fixedValues={{ patientId, appointmentId, specialty }} fields={[{ name: "body", label: "یادداشت درمانی", type: "textarea", required: true, minLength: 1, maxLength: 12000 }]} />
     <section className="entry-card" aria-label="یادداشت‌های این نوبت">
       <h3>یادداشت‌ها و اصلاحیه‌های این نوبت</h3>
       {!loaded ? <p>در حال دریافت پرونده…</p> : notes.length ? notes.map((note) => <article key={note.id} className="clinical-note">

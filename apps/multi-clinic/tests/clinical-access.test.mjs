@@ -64,7 +64,7 @@ test("clinical records are limited to the patient, assigned doctor, and specialt
 
     const chart = await records.saveDentalChart(f.doctor.scope, {
       patientId: patients[0], clinicId: f.a, appointmentId: note.appointmentId,
-      teeth: [{ tooth: 11, surface: "occlusal", condition: "caries" }],
+      tooth: { tooth: 11, surface: "occlusal", condition: "caries" },
     });
     assert.equal(chart.teeth.length, 1);
     const patientTwoAppointmentId = (await f.d.query("SELECT id FROM appointments WHERE patient_id=$1", [patients[1]])).rows[0].id;

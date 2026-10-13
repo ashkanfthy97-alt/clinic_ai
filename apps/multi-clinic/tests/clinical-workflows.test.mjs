@@ -35,10 +35,18 @@ test("clinical note revisions and dental chart endpoints stay bound to the selec
       const request = method === "GET" ? new Request(`http://localhost:3100${url}`, { headers: { cookie } }) : f.mutation(url, body, cookie);
       return f.withRequest(request, () => dentalRoute[method](request, { params: Promise.resolve({ clinicId: f.a }) }));
     };
-    const save = await dentalCall("PUT", { patientId, appointmentId, teeth: [{ tooth: 11, surface: "occlusal", condition: "caries" }] });
+    const save = await dentalCall("PUT", { patientId, appointmentId, tooth: { tooth: 11, surface: "occlusal", condition: "caries" } });
     assert.equal(save.status, 200);
     assert.equal((await dentalCall("GET", null)).status, 200);
     assert.equal((await dentalCall("GET", null, otherAppointmentId)).status, 200);
+    assert.equal((await dentalCall("PUT", { patientId, appointmentId, teeth: [{ tooth: 11, surface: "occlusal", condition: "healthy" }] })).status, 400, "stale whole-chart payloads are rejected");
+    const multiPanelEdits = [
+      await dentalCall("PUT", { patientId, appointmentId, tooth: { tooth: 12, surface: "mesial", condition: "restoration" } }, appointmentId),
+      await dentalCall("PUT", { patientId, appointmentId, tooth: { tooth: 13, surface: "distal", condition: "crown" } }, otherAppointmentId),
+    ];
+    assert.deepEqual(multiPanelEdits.map((response) => response.status), [200, 200]);
+    const mergedChart = await (await dentalCall("GET", null)).json();
+    assert.deepEqual(mergedChart.chart.teeth.map(({ tooth }) => tooth).sort(), [11, 12, 13], "separate panels preserve each tooth edit instead of replacing a stale shared chart snapshot");
 
     const otherDoctorId = (await f.d.query("INSERT INTO users(email,display_name) VALUES ('general-doctor@test.local','پزشک عمومی') RETURNING id")).rows[0].id;
     await f.d.query("INSERT INTO clinic_memberships(clinic_id,user_id,role) VALUES ($1,$2,'doctor')", [f.a, otherDoctorId]);

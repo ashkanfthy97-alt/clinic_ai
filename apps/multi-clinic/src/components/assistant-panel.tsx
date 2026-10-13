@@ -35,7 +35,7 @@ export function formatAssistantResult(tool: AssistantTool, value: unknown): stri
   return "درخواست انجام شد.";
 }
 
-export function AssistantPanel({ clinicId, role, patientId, appointmentId }: { clinicId: string; role: "doctor" | "receptionist" | "patient"; patientId?: string; appointmentId?: string }) {
+export function AssistantPanel({ clinicId, role, patientId, appointmentId, onDraftSaved }: { clinicId: string; role: "doctor" | "receptionist" | "patient"; patientId?: string; appointmentId?: string; onDraftSaved?: () => void | Promise<void> }) {
   const [result, setResult] = useState("");
   const [pending, setPending] = useState(false);
   const [draftBody, setDraftBody] = useState("");
@@ -60,6 +60,7 @@ export function AssistantPanel({ clinicId, role, patientId, appointmentId }: { c
       } else if (confirmationToken) {
         setPendingDraft(null); setDraftBody("");
         setResult("یادداشت درمانی با تأیید شما در همین نوبت ثبت شد.");
+        await onDraftSaved?.();
       } else {
         setResult(formatAssistantResult(tool, data.result));
       }

@@ -34,6 +34,7 @@ export function ApiForm({
   redirectTo,
   fixedValues = {},
   refresh = false,
+  onSuccess,
 }: {
   endpoint: string;
   fields?: FormField[];
@@ -42,6 +43,7 @@ export function ApiForm({
   redirectTo?: "/workspace" | "/login";
   fixedValues?: Record<string, string>;
   refresh?: boolean;
+  onSuccess?: () => void | Promise<void>;
 }) {
   const router = useRouter();
   const id = useId();
@@ -113,6 +115,7 @@ export function ApiForm({
           Boolean(redirectTo),
       );
       form.reset();
+      await onSuccess?.();
       if (redirectTo) {
         router.replace(redirectTo);
         router.refresh();

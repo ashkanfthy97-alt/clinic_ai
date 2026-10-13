@@ -1,8 +1,7 @@
 import "server-only";
-import { and, eq, gte, isNull, lt, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { and, eq, gte, lt, sql } from "drizzle-orm";
 import { db } from "@/db/client";
-import { appointments, appointmentRequests, clinicBranches, clinicMemberships, clinics, clinicPractitioners, practitionerBranches, services, serviceBranches, servicePractitioners, users, weeklySchedules } from "@/db/schema";
+import { appointments, appointmentRequests, clinicBranches, clinics, clinicPractitioners, practitionerBranches, services, serviceBranches, servicePractitioners } from "@/db/schema";
 import { generateBookableSlots } from "@/lib/availability/generate";
 import { assertClinicScope, AuthorizationError, type AuthorizedClinicScope } from "@/lib/auth/authorization";
 
@@ -12,8 +11,6 @@ export async function getClinicReadiness(scope: AuthorizedClinicScope) {
   const [clinic] = await db.select({ status: clinics.status, profileStatus: clinics.profileStatus }).from(clinics).where(eq(clinics.id, scope.clinicId)).limit(1);
   if (!clinic) throw new AuthorizationError();
   const [branch] = await db.select({ id: clinicBranches.id }).from(clinicBranches).where(and(eq(clinicBranches.clinicId, scope.clinicId), eq(clinicBranches.active, true), eq(clinicBranches.isPublished, true))).limit(1);
-  const branchHours = alias(weeklySchedules, "readiness_branch_hours");
-  const practitionerHours = alias(weeklySchedules, "readiness_practitioner_hours");
   const candidates = await db.select({ branchId: clinicBranches.id, serviceId: services.id, practitionerId: clinicPractitioners.id })
     .from(clinicBranches)
     .innerJoin(serviceBranches, and(eq(serviceBranches.clinicId, clinicBranches.clinicId), eq(serviceBranches.branchId, clinicBranches.id)))
@@ -21,10 +18,6 @@ export async function getClinicReadiness(scope: AuthorizedClinicScope) {
     .innerJoin(servicePractitioners, and(eq(servicePractitioners.clinicId, services.clinicId), eq(servicePractitioners.serviceId, services.id)))
     .innerJoin(clinicPractitioners, and(eq(clinicPractitioners.clinicId, servicePractitioners.clinicId), eq(clinicPractitioners.id, servicePractitioners.practitionerId)))
     .innerJoin(practitionerBranches, and(eq(practitionerBranches.clinicId, clinicPractitioners.clinicId), eq(practitionerBranches.practitionerId, clinicPractitioners.id), eq(practitionerBranches.branchId, clinicBranches.id)))
-    .innerJoin(clinicMemberships, and(eq(clinicMemberships.clinicId, clinicPractitioners.clinicId), eq(clinicMemberships.userId, clinicPractitioners.userId), eq(clinicMemberships.active, true), eq(clinicMemberships.role, "doctor")))
-    .innerJoin(users, and(eq(users.id, clinicMemberships.userId), isNull(users.disabledAt)))
-    .innerJoin(branchHours, and(eq(branchHours.clinicId, clinicBranches.clinicId), eq(branchHours.branchId, clinicBranches.id), isNull(branchHours.practitionerId), eq(branchHours.active, true)))
-    .innerJoin(practitionerHours, and(eq(practitionerHours.clinicId, clinicPractitioners.clinicId), eq(practitionerHours.branchId, clinicBranches.id), eq(practitionerHours.practitionerId, clinicPractitioners.id), eq(practitionerHours.active, true), eq(practitionerHours.weekday, branchHours.weekday), lt(practitionerHours.startMinute, branchHours.endMinute), lt(branchHours.startMinute, practitionerHours.endMinute)))
     .where(and(eq(clinicBranches.clinicId, scope.clinicId), eq(clinicBranches.active, true), eq(clinicBranches.isPublished, true), eq(services.status, "published"), eq(clinicPractitioners.active, true), eq(clinicPractitioners.credentialVerified, true)));
   let hasBookingSchedule = false;
   const from = new Date();
