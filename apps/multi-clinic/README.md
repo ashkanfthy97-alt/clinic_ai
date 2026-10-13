@@ -89,11 +89,11 @@ web و migrate با UID/GID `1000:1000` اجرا می‌شوند و capability �
 docker compose run --rm --no-deps --entrypoint sh web -c 'id && test -w /app/media && test -r /app/media'
 ```
 
-اگر مالکیت volume قدیمی غلط است، پس از توقف web و تهیهٔ پشتیبان، فقط مسیر مشخص media را یک‌بار با کاربر root تعمیر کنید و دوباره بررسی بالا را اجرا کنید:
+اگر مالکیت volume قدیمی غلط است، پس از توقف web و تهیهٔ پشتیبان، فقط مسیر مشخص media را یک‌بار با کاربر root تعمیر کنید و دوباره بررسی بالا را اجرا کنید. در این اجرای موقت، `DAC_READ_SEARCH` امکان پیمایش پوشه‌های خصوصی `0700` متعلق به UID قبلی را می‌دهد؛ `CHOWN` و `FOWNER` برای تغییر مالکیت و مجوز هستند. اجرای عادی web و migrate همچنان همهٔ capabilityها را حذف می‌کند:
 
 ```sh
 docker compose stop web
-docker compose run --rm --no-deps --user 0:0 --cap-add CHOWN --cap-add FOWNER --entrypoint sh web -c 'chown -R 1000:1000 /app/media && chmod 700 /app/media'
+docker compose run --rm --no-deps --user 0:0 --cap-add CHOWN --cap-add FOWNER --cap-add DAC_READ_SEARCH --entrypoint sh web -c 'chown -R 1000:1000 /app/media && chmod 700 /app/media'
 docker compose start --wait web
 ```
 
