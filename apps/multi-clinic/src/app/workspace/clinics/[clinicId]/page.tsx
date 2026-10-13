@@ -58,6 +58,7 @@ export default async function ClinicWorkspacePage({
       </p>
       <nav aria-label="عملیات کلینیک">
         {[
+          { path: "appointments", label: "برنامهٔ روزانه و نوبت‌ها" },
           { path: "branches", label: "شعبه‌ها" },
           { path: "practitioners", label: "پزشکان" },
           { path: "services", label: "خدمات" },

@@ -6,7 +6,6 @@ import { consumeMfaCode, isMfaEnrolled } from "@/lib/auth/mfa";
 import { createSession, sessionCookieName } from "@/lib/auth/session";
 import {
   canAttemptLoginFromRequest,
-  recordLoginFailure,
 } from "@/lib/auth/rate-limit";
 import { verifyPassword } from "@/lib/auth/password";
 import {
@@ -27,7 +26,7 @@ export async function POST(request: Request) {
   if (!body || !email || !password) return genericFailure();
 
   try {
-    if (!(await canAttemptLoginFromRequest(request)))
+    if (!(await canAttemptLoginFromRequest(request, email)))
       return genericFailure(429);
     const [user] = await db
       .select()
@@ -39,8 +38,7 @@ export async function POST(request: Request) {
       user?.passwordHash ?? null,
     );
     if (!user || user.disabledAt || !passwordMatches) {
-      const withinFailureLimit = await recordLoginFailure(email);
-      return genericFailure(withinFailureLimit ? 401 : 429);
+      return genericFailure(401);
     }
 
     let mfaVerified = false;

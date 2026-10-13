@@ -376,9 +376,8 @@ export async function generateBookableSlots(
     .innerJoin(services, eq(services.id, appointments.serviceId))
     .where(and(
       eq(appointments.clinicId, clinicId),
-      eq(appointments.branchId, branchId),
       eq(appointments.practitionerId, practitionerId),
-      lt(appointments.startsAt, new Date(through)),
+      lt(appointments.startsAt, new Date(through + s.bufferMinutes * minute)),
       inArray(appointments.status, ["pending_confirmation", "confirmed", "arrived"]),
     ));
   return slots.filter((slot) => !reserved.some((appointment) =>

@@ -1,0 +1,30 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+test("patient client clears private state on logout/expired sessions and ignores reads started before logout", async () => {
+  const module = await import("../src/lib/patients/workspace-client.ts").catch(() => null);
+  assert.ok(module, "patient workspace must implement private-state clearing");
+  let release, defer = false; const calls = [];
+  const payload = { appointments: [{ id: "appointment", clinicId: "clinic" }], requests: [{ id: "request" }], pagination: { appointments: { nextCursor: "a-next" }, requests: { nextCursor: "r-next" } } };
+  const fetcher = async (url, options) => {
+    calls.push({ url, options });
+    if (url === "/api/patient/logout") return Response.json({ ok: true });
+    if (url === "/api/patient/otp/request") return Response.json({ message: "sent" });
+    if (url.startsWith("/api/patient/clinical")) return Response.json({ notes: [{ id: "note", revisions: [{ body: "private note" }] }] });
+    if (defer) return new Promise((resolve) => { release = resolve; });
+    return Response.json(payload);
+  };
+  const snapshots = [], client = new module.PatientWorkspaceClient(fetcher, (snapshot) => snapshots.push(snapshot));
+  await client.load({ appointmentsCursor: "a-current", requestsCursor: "r-current" });
+  assert.equal(client.snapshot.authorized, true); assert.equal(client.snapshot.records[0].id, "note");
+  assert.match(calls[0].url, /appointmentsCursor=a-current/); assert.match(calls[0].url, /requestsCursor=r-current/);
+  await client.requestCode("09123456789"); await client.requestCode("09123456789");
+  assert.equal(calls.filter((c) => c.url === "/api/patient/otp/request").length, 2, "patient login can resend code");
+  assert.equal(JSON.parse(calls.find((c) => c.url === "/api/patient/otp/request").options.body).purpose, "login");
+  defer = true; const staleLoad = client.load({ appointmentsCursor: null, requestsCursor: null });
+  await client.logout();
+  assert.deepEqual(client.snapshot, { authorized: false, appointments: [], requests: [], records: [], appointmentsCursor: null, requestsCursor: null, nextAppointmentsCursor: null, nextRequestsCursor: null });
+  release(Response.json(payload)); await staleLoad;
+  assert.equal(client.snapshot.authorized, false); assert.equal(client.snapshot.records.length, 0, "late private response cannot restore logged-out state");
+  const expired = new module.PatientWorkspaceClient(async () => Response.json({}, { status: 401 }));
+  await expired.load(); assert.equal(expired.snapshot.authorized, false); assert.deepEqual(expired.snapshot.appointments, []);
+});

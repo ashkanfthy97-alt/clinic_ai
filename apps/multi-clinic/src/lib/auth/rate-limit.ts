@@ -52,15 +52,10 @@ export async function canAttemptRateLimitedRequest(
   });
 }
 
-export async function canAttemptLoginFromRequest(request: Request): Promise<boolean> {
-  return canAttemptRateLimitedRequest(request, { scope: "login_ip", maximum: 30 });
-}
-
-export async function recordLoginFailure(email: string): Promise<boolean> {
-  return consumeAuthRateLimit({
-    scope: "login_email_failure",
-    identifier: email,
-    maximum: 5,
-    windowMs: 15 * 60 * 1000,
-  });
+export async function canAttemptLoginFromRequest(request: Request, email: string): Promise<boolean> {
+  // This fixed bucket bounds password work and identity-bucket creation even
+  // when clients rotate emails or the deployment has no trusted proxy address.
+  if (!(await consumeAuthRateLimit({ scope: "login_request", identifier: "staff_login", maximum: 100, windowMs: 900000 }))) return false;
+  if (!(await canAttemptRateLimitedRequest(request, { scope: "login_ip", maximum: 30 }))) return false;
+  return consumeAuthRateLimit({ scope: "login_email_request", identifier: email, maximum: 5, windowMs: 900000 });
 }

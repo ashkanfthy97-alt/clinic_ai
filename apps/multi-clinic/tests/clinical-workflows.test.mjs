@@ -42,9 +42,10 @@ test("clinical note revisions and dental chart endpoints stay bound to the selec
     assert.equal((await dentalCall("PUT", { patientId, appointmentId, teeth: [{ tooth: 11, surface: "occlusal", condition: "healthy" }] })).status, 400, "stale whole-chart payloads are rejected");
     const multiPanelEdits = [
       await dentalCall("PUT", { patientId, appointmentId, tooth: { tooth: 12, surface: "mesial", condition: "restoration" } }, appointmentId),
-      await dentalCall("PUT", { patientId, appointmentId, tooth: { tooth: 13, surface: "distal", condition: "crown" } }, otherAppointmentId),
+      await dentalCall("PUT", { patientId, appointmentId: otherAppointmentId, tooth: { tooth: 13, surface: "distal", condition: "crown" } }, otherAppointmentId),
     ];
     assert.deepEqual(multiPanelEdits.map((response) => response.status), [200, 200]);
+    assert.equal((await f.d.query("SELECT appointment_id FROM dental_charts WHERE patient_id=$1", [patientId])).rows[0].appointment_id, otherAppointmentId, "second panel persists the distinct authorized encounter");
     const mergedChart = await (await dentalCall("GET", null)).json();
     assert.deepEqual(mergedChart.chart.teeth.map(({ tooth }) => tooth).sort(), [11, 12, 13], "separate panels preserve each tooth edit instead of replacing a stale shared chart snapshot");
 

@@ -2,8 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { fixture } from "./operations-fixture.mjs";
 
-test("verified patient books once per Tehran date; contact requests never consume capacity", { concurrency: false }, async () => {
+test("verified patient books once per Tehran date; contact requests never consume capacity", { concurrency: false }, async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-10-17T00:00:00Z") });
   const f = await fixture();
+  t.after(async () => { await f.d.close(); });
   process.env.PATIENT_PHONE_ENCRYPTION_KEY = "11".repeat(32);
   process.env.PATIENT_PHONE_LOOKUP_SECRET = "lookup-secret-at-least-32-characters";
   process.env.PATIENT_SESSION_SECRET = "patient-session-secret-at-least-32-chars";
@@ -72,5 +74,4 @@ test("verified patient books once per Tehran date; contact requests never consum
   assert.equal(accepted.status, 201);
   assert.equal((await f.d.query("SELECT status FROM appointment_requests WHERE id=$1", [proposal.id])).rows[0].status, "converted");
   assert.equal((await f.d.query("SELECT count(*)::int AS n FROM appointments")).rows[0].n, 2);
-  await f.d.close();
 });

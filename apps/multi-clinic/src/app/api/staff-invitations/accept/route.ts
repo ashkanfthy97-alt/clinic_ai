@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { db } from "@/db/client";
 import {
@@ -47,34 +47,10 @@ export async function POST(request: Request) {
     return genericFailure();
 
   try {
-    const ipAllowed = await canAttemptRateLimitedRequest(request, {
-      scope: "invite_accept_ip",
-      maximum: 30,
-    });
-    const tokenAllowed =
-      ipAllowed &&
-      (await consumeAuthRateLimit({
-        scope: "invite_accept_token",
-        identifier: token,
-        maximum: 5,
-        windowMs: 15 * 60 * 1000,
-      }));
-    if (!tokenAllowed) return genericFailure(429);
+    if (!(await consumeAuthRateLimit({ scope: "invite_accept_request", identifier: "staff_invitation", maximum: 30, windowMs: 900000 })) ||
+      !(await canAttemptRateLimitedRequest(request, { scope: "invite_accept_ip", maximum: 10 }))) return genericFailure(429);
 
     const tokenHash = hashInviteToken(token);
-    const [preflight] = await db
-      .select({ email: staffInvites.email })
-      .from(staffInvites)
-      .where(
-        and(
-          eq(staffInvites.tokenHash, tokenHash),
-          isNull(staffInvites.acceptedAt),
-          isNull(staffInvites.revokedAt),
-          gt(staffInvites.expiresAt, new Date()),
-        ),
-      )
-      .limit(1);
-    const passwordHash = password ? await hashPassword(password) : null;
     const currentUser = await getCurrentUser();
     const result = await db.transaction(async (tx) => {
       const [invite] = await tx
@@ -136,8 +112,11 @@ export async function POST(request: Request) {
           throw new Error("Invalid invitation");
         userId = existingUser.id;
       } else {
-        if (!passwordHash || !preflight || preflight.email !== invite.email)
+        if (!password)
           throw new Error("Invalid invitation");
+        // Invitation, expiry, revocation, email and clinic authority have all
+        // been revalidated while holding the capability lock before scrypt.
+        const passwordHash = await hashPassword(password);
         const [created] = await tx
           .insert(users)
           .values({

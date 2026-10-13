@@ -26,7 +26,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <Link className="button small" href="/login">ورود</Link>
         </header>
         <PwaControls /><main id="main">{children}</main>
-        <footer className="site-footer wrap"><span className="brand">شبکه سلامت</span><p>همراه شما در مسیر شناخت خدمات سلامت</p><span>نسخه معرفی · بدون ثبت اطلاعات بیمار</span></footer>
+        <footer className="site-footer wrap"><span className="brand">شبکه سلامت</span><p>همراه شما در مسیر شناخت خدمات سلامت</p><span>شمارهٔ همراه برای احراز هویت و هماهنگی نوبت ثبت و رمزگذاری می‌شود؛ دسترسی به اطلاعات بیمار و یادداشت‌های رمزگذاری‌شده محدود به افراد مجاز است.</span><Link href="/privacy">حریم خصوصی</Link></footer>
       </body>
     </html>
   );
