@@ -2,10 +2,14 @@ name: network-health
 
 services:
   web:
+    image: ${MULTI_CLINIC_WEB_IMAGE:-network-health-web:local}
     build:
       context: .
       target: runner
     restart: unless-stopped
+    user: "1000:1000"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     environment:
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
       SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in .env}
@@ -16,18 +20,19 @@ services:
       PATIENT_PHONE_LOOKUP_SECRET: ${PATIENT_PHONE_LOOKUP_SECRET:?Set PATIENT_PHONE_LOOKUP_SECRET in .env}
       PATIENT_OTP_HASH_SECRET: ${PATIENT_OTP_HASH_SECRET:?Set PATIENT_OTP_HASH_SECRET in .env}
       PATIENT_SESSION_SECRET: ${PATIENT_SESSION_SECRET:?Set PATIENT_SESSION_SECRET in .env}
+      CLINICAL_RECORD_ENCRYPTION_KEY: ${CLINICAL_RECORD_ENCRYPTION_KEY:?Set CLINICAL_RECORD_ENCRYPTION_KEY in .env}
       PATIENT_OTP_PROVIDER: ${PATIENT_OTP_PROVIDER:-}
-      MEDIA_STORAGE_PATH: ${MEDIA_STORAGE_PATH:-/app/media}
+      MEDIA_STORAGE_PATH: /app/media
       APP_ORIGIN: ${APP_ORIGIN:?Set APP_ORIGIN in .env}
     volumes:
-      - media_data:${MEDIA_STORAGE_PATH:-/app/media}
+      - media_data:/app/media
     ports:
       - "127.0.0.1:3100:3000"
     depends_on:
       db:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/ready',{signal:AbortSignal.timeout(4500)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -52,7 +57,10 @@ services:
     profiles: ["ops"]
     build:
       context: .
-      target: builder
+      target: operations
+    user: "1000:1000"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     environment:
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
       BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}

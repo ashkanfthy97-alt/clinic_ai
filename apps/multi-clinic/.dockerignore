@@ -4,3 +4,7 @@ node_modules
 .env
 .env.*
 *.tsbuildinfo
+media
+backups
+*.dump
+*.age
