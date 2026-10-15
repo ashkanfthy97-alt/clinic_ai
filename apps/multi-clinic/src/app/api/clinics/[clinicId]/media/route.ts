@@ -15,7 +15,7 @@ export async function POST(
   if (!isSameOriginMutation(request)) return genericFailure(403);
   try {
     const { clinicId } = await context.params,
-      scope = await requireClinicMembership(clinicId, ["owner"]);
+      scope = await requireClinicMembership(clinicId, ["owner", "doctor"]);
     if (
       !(await consumeAuthRateLimit({
         scope: "media_upload",

@@ -8,7 +8,7 @@ type Fetcher = (input: string, init?: RequestInit) => Promise<Response>;
 export class PatientWorkspaceClient {
   snapshot = emptyPatientWorkspace();
   private revision = 0;
-  constructor(private fetcher: Fetcher = fetch, private changed: (snapshot: PatientWorkspaceSnapshot) => void = () => {}) {}
+  constructor(private fetcher: Fetcher = fetch, private changed: (snapshot: PatientWorkspaceSnapshot) => void = () => {}) { const request = fetcher; this.fetcher = (input, init) => request(input, init); }
   cancelReads() { this.revision++; }
   private clear() { this.cancelReads(); this.snapshot = emptyPatientWorkspace(); this.changed(this.snapshot); }
   async load(cursors: PatientCursors = { appointmentsCursor: null, requestsCursor: null }) {

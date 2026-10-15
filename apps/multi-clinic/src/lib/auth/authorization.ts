@@ -97,6 +97,26 @@ export async function assertClinicScope(
 ) {
   if (scope[scopeBrand] !== true || !allowedRoles.includes(scope.role))
     throw new AuthorizationError();
+  if (lock) {
+    // Acquire authority rows separately, in a fixed order. Password reset,
+    // account disabling and MFA already lock users before touching sessions.
+    // A joined SELECT locking only membership can retain a stale session/user/
+    // clinic snapshot after waiting. Re-read the complete authority below only
+    // after these locks are held, and keep them through the protected mutation.
+    // NO KEY UPDATE blocks revocation/status changes but remains compatible
+    // with FK KEY SHARE checks (notably audit inserts in profile transactions).
+    const [account] = await connection.select({ id: users.id }).from(users)
+      .where(eq(users.id, scope.userId)).for("no key update").limit(1);
+    const [session] = await connection.select({ id: sessions.id }).from(sessions)
+      .where(and(eq(sessions.id, scope.sessionId), eq(sessions.userId, scope.userId)))
+      .for("no key update").limit(1);
+    const [clinic] = await connection.select({ id: clinics.id }).from(clinics)
+      .where(eq(clinics.id, scope.clinicId)).for("no key update").limit(1);
+    const [member] = await connection.select({ id: clinicMemberships.id }).from(clinicMemberships)
+      .where(and(eq(clinicMemberships.clinicId, scope.clinicId), eq(clinicMemberships.userId, scope.userId)))
+      .for("no key update").limit(1);
+    if (!account || !session || !clinic || !member) throw new AuthorizationError();
+  }
   const query = connection
     .select({ role: clinicMemberships.role })
     .from(clinicMemberships)
@@ -118,9 +138,7 @@ export async function assertClinicScope(
       ),
     )
     .limit(1);
-  const [membership] = await (lock
-    ? query.for("update", { of: clinicMemberships })
-    : query);
+  const [membership] = await query;
   if (
     !membership ||
     membership.role !== scope.role ||

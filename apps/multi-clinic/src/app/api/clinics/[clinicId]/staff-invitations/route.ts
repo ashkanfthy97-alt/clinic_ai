@@ -36,7 +36,8 @@ export async function POST(
   }
   try {
     const { clinicId } = await context.params;
-    const scope = await requireClinicMembership(clinicId, ["owner"]);
+    const scope = await requireClinicMembership(clinicId, ["owner", "doctor"]);
+    if (scope.role === "doctor" && role !== "receptionist") return genericFailure(403);
     const ipAllowed = await canAttemptRateLimitedRequest(request, {
       scope: "staff_invite_ip",
       maximum: 30,
@@ -54,7 +55,7 @@ export async function POST(
     const token = newOpaqueToken();
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
     await db.transaction(async (tx) => {
-      await assertClinicScope(scope, ["owner"], tx, true);
+      await assertClinicScope(scope, ["owner", "doctor"], tx, true);
       const [invite] = await tx
         .insert(staffInvites)
         .values({

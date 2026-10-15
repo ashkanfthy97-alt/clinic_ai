@@ -11,9 +11,14 @@ function hash(token: string) {
 export function patientSessionCookieName() {
   return process.env.NODE_ENV === "production" ? "__Host-network_health_patient" : "network_health_patient";
 }
-export async function createPatientSession(patientId: string) {
+export async function createPatientSession(patientId: string, connection?: Pick<typeof db, "insert">): Promise<{token:string;expiresAt:Date}> {
+  if(!connection) return db.transaction(async tx=>{
+    const [patient]=await tx.select({disabledAt:patientIdentities.disabledAt}).from(patientIdentities).where(eq(patientIdentities.id,patientId)).for("no key update").limit(1);
+    if(!patient||patient.disabledAt)throw new Error("Patient services unavailable");
+    return createPatientSession(patientId,tx);
+  });
   const token = randomBytes(32).toString("base64url"), expiresAt = new Date(Date.now() + 30 * 86400000);
-  await db.insert(patientSessions).values({ patientId, tokenHash: hash(token), expiresAt });
+  await connection.insert(patientSessions).values({ patientId, tokenHash: hash(token), expiresAt });
   return { token, expiresAt };
 }
 export async function resolvePatientSession(token: string) {

@@ -29,7 +29,7 @@ export default async function OperationsPage({
     scope = await requireClinicMembership(clinicId, operationRoles);
     data = await listClinicOperations(scope);
     members =
-      scope.role === "owner" || scope.role === "manager"
+      ["owner", "manager", "doctor"].includes(scope.role)
         ? await listClinicMembers(scope)
         : [];
   } catch (error) {

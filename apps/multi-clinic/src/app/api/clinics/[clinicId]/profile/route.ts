@@ -15,7 +15,7 @@ export async function POST(
   if (!isSameOriginMutation(request)) return genericFailure(403);
   try {
     const { clinicId } = await context.params,
-      scope = await requireClinicMembership(clinicId, ["owner"]),
+      scope = await requireClinicMembership(clinicId, ["owner", "doctor"]),
       body = await readJsonObject(request, 32768);
     if (!body) return genericFailure();
     if (body.action === "submit") await submitClinicProfile(scope);

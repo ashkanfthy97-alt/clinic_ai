@@ -1,13 +1,12 @@
 import "server-only";
+import { getTrustedRequestOrigin } from "./host-policy";
 
 // Browser mutations must carry the exact configured origin and JSON content type.
 // Do not derive a trusted production origin from forwarded/client headers.
 export function isSameOriginMutation(request: Request): boolean {
   try {
-    const configured = process.env.APP_ORIGIN;
-    if (process.env.NODE_ENV === "production" && !configured) return false;
-    const expected = new URL(configured ?? request.url).origin;
-    return request.headers.get("origin") === expected &&
+    const expected = getTrustedRequestOrigin(request);
+    return expected !== null && request.headers.get("origin") === expected &&
       request.headers.get("content-type")?.split(";")[0].trim() === "application/json" &&
       request.headers.get("sec-fetch-site") !== "cross-site";
   } catch {

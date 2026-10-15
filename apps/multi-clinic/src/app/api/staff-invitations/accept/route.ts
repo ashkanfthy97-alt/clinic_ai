@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { db } from "@/db/client";
 import {
@@ -8,6 +8,7 @@ import {
   clinicMemberships,
   staffInvites,
   users,
+  sessions,
 } from "@/db/schema";
 import {
   createSession,
@@ -53,6 +54,13 @@ export async function POST(request: Request) {
     const tokenHash = hashInviteToken(token);
     const currentUser = await getCurrentUser();
     const result = await db.transaction(async (tx) => {
+      // Existing accounts must still own a live session when the invitation
+      // commits. Lock authority before invitation/clinic to match revocation.
+      if (currentUser) {
+        const [account] = await tx.select().from(users).where(eq(users.id, currentUser.id)).for("no key update").limit(1);
+        const [session] = await tx.select().from(sessions).where(and(eq(sessions.id, currentUser.sessionId), eq(sessions.userId, currentUser.id))).for("no key update").limit(1);
+        if (!account || account.disabledAt || !session || session.revokedAt || session.expiresAt <= new Date()) throw new Error("Invalid invitation");
+      }
       const [invite] = await tx
         .select()
         .from(staffInvites)
@@ -160,15 +168,16 @@ export async function POST(request: Request) {
         targetId: invite.id,
         metadata: { role: invite.role },
       });
-      return { userId, newAccount };
+      const session = newAccount ? await createSession(userId, false, tx) : null;
+      return { session };
     });
 
     const response = NextResponse.json(
       { ok: true },
       { headers: { "Cache-Control": "no-store" } },
     );
-    if (result.newAccount) {
-      const session = await createSession(result.userId);
+    if (result.session) {
+      const session = result.session;
       response.cookies.set(sessionCookieName(), session.token, {
         httpOnly: true,
         secure: process.env.NODE_ENV === "production",

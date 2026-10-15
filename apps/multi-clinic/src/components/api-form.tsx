@@ -2,6 +2,7 @@
 
 import { useId, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { PasswordInput } from "./password-input";
 
 export type FormField = {
   name: string;
@@ -13,6 +14,7 @@ export type FormField = {
     | "textarea"
     | "select"
     | "checkboxes"
+    | "checkbox"
     | "time"
     | "number"
     | "datetime-local";
@@ -40,7 +42,7 @@ export function ApiForm({
   fields?: FormField[];
   submitLabel: string;
   successMessage?: string;
-  redirectTo?: "/workspace" | "/login";
+  redirectTo?: "/workspace" | "/workspace/platform" | "/login";
   fixedValues?: Record<string, string>;
   refresh?: boolean;
   onSuccess?: () => void | Promise<void>;
@@ -131,11 +133,16 @@ export function ApiForm({
     <form className="api-form" onSubmit={submit} aria-busy={pending}>
       {fields.map((field) => (
         <div className="form-field" key={field.name}>
-          <label htmlFor={`${id}-${field.name}`}>
+          {field.type !== "checkbox" && <label htmlFor={`${id}-${field.name}`}>
             {field.label}
             {field.required ? " *" : ""}
-          </label>
-          {field.type === "checkboxes" ? (
+          </label>}
+          {field.type === "checkbox" ? (
+            <label className="consent-choice" htmlFor={`${id}-${field.name}`}>
+              <input id={`${id}-${field.name}`} type="checkbox" name={field.name} value="yes" required={field.required} disabled={pending || completed}/>
+              <span>{field.label}{field.required ? " *" : ""}</span>
+            </label>
+          ) : field.type === "checkboxes" ? (
             <fieldset>
               <legend>{field.label}</legend>
               {field.options?.map((option) => (
@@ -174,6 +181,18 @@ export function ApiForm({
               required={field.required}
               maxLength={field.maxLength}
               rows={4}
+              defaultValue={field.value}
+              disabled={pending || completed}
+            />
+          ) : field.type === "password" ? (
+            <PasswordInput
+              id={`${id}-${field.name}`}
+              name={field.name}
+              required={field.required}
+              maxLength={field.maxLength}
+              minLength={field.minLength}
+              dir={field.direction}
+              autoComplete={field.autoComplete}
               defaultValue={field.value}
               disabled={pending || completed}
             />

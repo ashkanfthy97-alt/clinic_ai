@@ -22,7 +22,7 @@ export async function GET(
       );
     } else {
       media = await storage.getForOwner(
-        await requireClinicMembership(clinicId, ["owner"]),
+        await requireClinicMembership(clinicId, ["owner", "doctor"]),
         mediaId,
       );
     }

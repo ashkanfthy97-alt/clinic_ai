@@ -107,6 +107,44 @@ test("owner invitations expire, revoke, bind email and role, activate once and p
         .rows[0].profile_status,
       "draft",
     );
+    const sessions = await import('../src/lib/auth/session.ts');
+    const ownerSession = await sessions.createSession(owner.id);
+    const cookie = sessions.sessionCookieName() + '=' + ownerSession.token;
+    const another = await make('owner@test.local', 'existing-account');
+    const anotherClinic = (await d.query("SELECT id FROM clinics WHERE slug='existing-account'")).rows[0].id;
+    const {db} = await import('../src/db/client.ts');
+    const transaction = db.transaction;
+    for (const [revoke, restore] of [
+      ["UPDATE sessions SET revoked_at=now() WHERE user_id=$1", "UPDATE sessions SET revoked_at=NULL WHERE user_id=$1"],
+      ["UPDATE sessions SET expires_at=now()-interval '1 second' WHERE user_id=$1", "UPDATE sessions SET expires_at=now()+interval '1 day' WHERE user_id=$1"],
+      ["UPDATE users SET disabled_at=now() WHERE id=$1", "UPDATE users SET disabled_at=NULL WHERE id=$1"],
+    ]) {
+      let entered = false;
+      db.transaction = async (...args) => { entered = true; await d.query(revoke, [owner.id]); return transaction.apply(db, args); };
+      try {
+        const req = mutation('/api/staff-invitations/accept', {token:another.invitationToken,email:owner.email,displayName:'Owner'}, cookie);
+        assert.equal((await withRequest(req, () => accept.POST(req))).status, 400);
+        assert.equal(entered, true);
+        assert.equal((await d.query('SELECT accepted_at FROM staff_invites WHERE clinic_id=$1', [anotherClinic])).rows[0].accepted_at, null);
+        assert.equal((await d.query('SELECT count(*)::int AS count FROM clinic_memberships WHERE clinic_id=$1', [anotherClinic])).rows[0].count, 0);
+      } finally { db.transaction = transaction; await d.query(restore, [owner.id]); }
+    }
+    const rollbackInvite = await make('rollback@test.local', 'rollback-account');
+    const schema = await import('../src/db/schema.ts');
+    db.transaction = (callback, ...options) => transaction.call(db, async tx => {
+      const insert = tx.insert;
+      tx.insert = function(table, ...args) {
+        if (table === schema.sessions) throw new Error('Injected session persistence failure');
+        return insert.call(tx, table, ...args);
+      };
+      try { return await callback(tx); } finally { tx.insert = insert; }
+    }, ...options);
+    try {
+      assert.equal((await send(rollbackInvite.invitationToken, 'rollback@test.local')).status, 400);
+      assert.equal((await d.query("SELECT count(*)::int AS count FROM users WHERE email='rollback@test.local'")).rows[0].count, 0, 'session failure rolls back new account');
+      assert.equal((await d.query("SELECT accepted_at FROM staff_invites WHERE email='rollback@test.local'")).rows[0].accepted_at, null, 'session failure leaves invite unconsumed');
+      assert.equal((await d.query("SELECT count(*)::int AS count FROM clinic_memberships m JOIN clinics c ON c.id=m.clinic_id WHERE c.slug='rollback-account'")).rows[0].count, 0);
+    } finally { db.transaction = transaction; }
     const login = await import("../src/app/api/auth/login/route.ts");
     let request = mutation("/api/auth/login", {
       email: "owner@test.local",

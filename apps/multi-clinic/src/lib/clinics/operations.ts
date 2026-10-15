@@ -31,7 +31,7 @@ export const operationRoles = [
   "doctor",
   "receptionist",
 ] as const;
-const managers = ["owner", "manager"] as const;
+const managers = ["owner", "manager", "doctor"] as const;
 type Connection = Pick<typeof db, "select" | "insert" | "update" | "delete">;
 export class OperationInputError extends Error {
   constructor() {
@@ -141,7 +141,7 @@ async function practitioner(
     )
     .limit(1);
   const [row] = await (lock ? query.for("update") : query);
-  if (!row || (scope.role === "doctor" && row.userId !== scope.userId))
+  if (!row)
     throw new AuthorizationError();
   return row;
 }
@@ -152,8 +152,6 @@ async function scheduleTarget(
   practitionerId: string | null,
 ) {
   await branch(connection, scope, branchId);
-  if (scope.role === "doctor" && !practitionerId)
-    throw new AuthorizationError();
   if (practitionerId) {
     const p = await practitioner(connection, scope, practitionerId);
     if (!p.active) throw new OperationInputError();
@@ -193,11 +191,6 @@ export async function getBranch(
 ) {
   await assertClinicScope(scope, operationRoles);
   const row = await branch(db, scope, id(branchId));
-  if (scope.role === "doctor") {
-    const own = await listClinicOperations(scope);
-    if (!own.branches.some((x) => x.id === row.id))
-      throw new AuthorizationError();
-  }
   return row;
 }
 export async function listClinicOperations(scope: AuthorizedClinicScope) {
@@ -235,45 +228,7 @@ export async function listClinicOperations(scope: AuthorizedClinicScope) {
     .select()
     .from(scheduleExceptions)
     .where(eq(scheduleExceptions.clinicId, clinicId));
-  if (scope.role !== "doctor")
-    return {
-      branches,
-      practitioners,
-      services: serviceRows,
-      schedules,
-      exceptions,
-      branchAssignments,
-      serviceAssignments,
-      serviceLocations,
-    };
-  const own = practitioners.filter(
-      (p) => p.userId === scope.userId && p.active,
-    ),
-    pids = new Set(own.map((p) => p.id));
-  const ba = branchAssignments.filter((x) => pids.has(x.practitionerId)),
-    bids = new Set(ba.map((x) => x.branchId));
-  const sa = serviceAssignments.filter((x) => pids.has(x.practitionerId)),
-    sids = new Set(sa.map((x) => x.serviceId));
-  return {
-    branches: branches.filter((x) => bids.has(x.id)),
-    practitioners: own,
-    services: serviceRows.filter((x) => sids.has(x.id)),
-    schedules: schedules.filter(
-      (x) =>
-        bids.has(x.branchId) &&
-        (x.practitionerId === null || pids.has(x.practitionerId)),
-    ),
-    exceptions: exceptions.filter(
-      (x) =>
-        bids.has(x.branchId) &&
-        (x.practitionerId === null || pids.has(x.practitionerId)),
-    ),
-    branchAssignments: ba,
-    serviceAssignments: sa,
-    serviceLocations: serviceLocations.filter(
-      (x) => sids.has(x.serviceId) && bids.has(x.branchId),
-    ),
-  };
+  return { branches, practitioners, services: serviceRows, schedules, exceptions, branchAssignments, serviceAssignments, serviceLocations };
 }
 export async function saveBranch(
   scope: AuthorizedClinicScope,
@@ -609,8 +564,7 @@ export async function saveScheduleException(
     reason = text(input.reason, 600);
   if (
     !["closed", "leave", "block"].includes(kind) ||
-    (kind === "leave" && !practitionerId) ||
-    (scope.role === "doctor" && kind === "closed")
+    (kind === "leave" && !practitionerId)
   )
     fail();
   // Require explicit offsets: never interpret a server's local timezone as a branch timezone.
@@ -663,11 +617,11 @@ export async function revokeClinicMembership(
   scope: AuthorizedClinicScope,
   userId: string,
 ) {
-  await assertClinicScope(scope, ["owner"]);
+  await assertClinicScope(scope, ["owner", "doctor"]);
   id(userId);
   if (userId === scope.userId) throw new AuthorizationError();
   return db.transaction(async (tx) => {
-    await assertClinicScope(scope, ["owner"], tx, true);
+    await assertClinicScope(scope, ["owner", "doctor"], tx, true);
     const [member] = await tx
       .select()
       .from(clinicMemberships)
@@ -679,7 +633,7 @@ export async function revokeClinicMembership(
       )
       .for("update")
       .limit(1);
-    if (!member || member.role === "owner" || member.role === "patient")
+    if (!member || member.role === "owner" || member.role === "patient" || (scope.role === "doctor" && member.role !== "receptionist"))
       throw new AuthorizationError();
     await tx
       .update(clinicMemberships)
@@ -708,10 +662,10 @@ export async function revokeStaffInvitation(
   scope: AuthorizedClinicScope,
   inviteId: string,
 ) {
-  await assertClinicScope(scope, ["owner"]);
+  await assertClinicScope(scope, ["owner", "doctor"]);
   id(inviteId);
   return db.transaction(async (tx) => {
-    await assertClinicScope(scope, ["owner"], tx, true);
+    await assertClinicScope(scope, ["owner", "doctor"], tx, true);
     const [row] = await tx
       .update(staffInvites)
       .set({ revokedAt: new Date() })
@@ -719,7 +673,7 @@ export async function revokeStaffInvitation(
         and(
           eq(staffInvites.clinicId, scope.clinicId),
           eq(staffInvites.id, inviteId),
-          inArray(staffInvites.role, ["manager", "doctor", "receptionist"]),
+          inArray(staffInvites.role, scope.role === "doctor" ? ["receptionist"] : ["manager", "doctor", "receptionist"]),
         ),
       )
       .returning();
@@ -894,7 +848,7 @@ export async function reviewBranchPublication(
   });
 }
 export async function listStaffInvitations(scope: AuthorizedClinicScope) {
-  await assertClinicScope(scope, ["owner"]);
+  await assertClinicScope(scope, ["owner", "doctor"]);
   return db
     .select({
       id: staffInvites.id,
@@ -909,7 +863,7 @@ export async function listStaffInvitations(scope: AuthorizedClinicScope) {
         isNull(staffInvites.acceptedAt),
         isNull(staffInvites.revokedAt),
         gt(staffInvites.expiresAt, new Date()),
-        inArray(staffInvites.role, ["manager", "doctor", "receptionist"]),
+        inArray(staffInvites.role, scope.role === "doctor" ? ["receptionist"] : ["manager", "doctor", "receptionist"]),
       ),
     );
 }

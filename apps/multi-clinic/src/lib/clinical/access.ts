@@ -1,8 +1,9 @@
 import "server-only";
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/db/client";
-import { appointments, clinicPractitioners } from "@/db/schema";
+import { appointments, clinicPractitioners, clinics } from "@/db/schema";
 import { assertClinicScope, AuthorizationError, type AuthorizedClinicScope } from "@/lib/auth/authorization";
+import { verifiedClinicalPractitioner } from "./verified-practitioner";
 import { resolvePatientSession } from "@/lib/patients/session";
 
 export type ClinicalAction =
@@ -40,7 +41,7 @@ export async function requireClinicalAccess(
 ): Promise<ClinicalAuthorization> {
   if (!uuid(patientId) || !uuid(clinicId)) throw new AuthorizationError();
   if ("kind" in actor) {
-    if (actor.kind !== "patient" || action !== "read_records") throw new AuthorizationError();
+    if (actor.kind !== "patient" || !["read_records", "read_dental_chart"].includes(action)) throw new AuthorizationError();
     const patient = await resolvePatientSession(actor.token);
     if (!patient || patient.id !== patientId) throw new AuthorizationError();
     const patientAppointmentQuery = connection.select({ id: appointments.id }).from(appointments)
@@ -48,6 +49,10 @@ export async function requireClinicalAccess(
       .limit(1);
     const [hasAppointment] = await (encounter?.lock ? patientAppointmentQuery.for("update", { of: appointments }) : patientAppointmentQuery);
     if (!hasAppointment) throw new AuthorizationError();
+    if (action === "read_dental_chart") {
+      const [dentalVisit] = await connection.select({ id: appointments.id }).from(appointments).innerJoin(clinicPractitioners, and(eq(clinicPractitioners.id, appointments.practitionerId), eq(clinicPractitioners.clinicId, appointments.clinicId))).innerJoin(clinics, eq(clinics.id, appointments.clinicId)).where(and(eq(appointments.id, hasAppointment.id), eq(clinicPractitioners.specialty, "دندان‌پزشکی"), verifiedClinicalPractitioner())).limit(1);
+      if (!dentalVisit) throw new AuthorizationError();
+    }
     return { patientId, clinicId, actorUserId: null, actorPatientId: patient.id, role: "patient", practitionerId: null, specialty: null, appointmentId: hasAppointment.id };
   }
 
@@ -67,14 +72,14 @@ export async function requireClinicalAccess(
     .from(clinicPractitioners).innerJoin(appointments, and(
       eq(appointments.practitionerId, clinicPractitioners.id),
       eq(appointments.clinicId, clinicPractitioners.clinicId),
-    ))
+    )).innerJoin(clinics, eq(clinics.id, clinicPractitioners.clinicId))
     .where(and(
       eq(clinicPractitioners.userId, actor.userId), eq(clinicPractitioners.clinicId, clinicId),
-      eq(clinicPractitioners.active, true), eq(appointments.patientId, patientId),
+      verifiedClinicalPractitioner(), eq(appointments.patientId, patientId),
       inArray(appointments.status, ["confirmed", "arrived", "completed"]),
       ...(encounter ? [eq(appointments.id, encounter.appointmentId)] : []),
     )).limit(1);
-  const [assigned] = await (encounter?.lock ? assignedQuery.for("update", { of: appointments }) : assignedQuery);
+  const [assigned] = await (encounter?.lock ? assignedQuery.for("update", { of: [clinicPractitioners, appointments] }) : assignedQuery);
   if (!assigned) throw new AuthorizationError();
   if ((action === "read_dental_chart" || action === "write_dental_chart") && assigned.specialty !== "دندان‌پزشکی") throw new AuthorizationError();
   return { patientId, clinicId, actorUserId: actor.userId, actorPatientId: null, role: actor.role, practitionerId: assigned.id, specialty: assigned.specialty, appointmentId: assigned.appointmentId };

@@ -27,7 +27,7 @@ test("AI write confirmations are one-use, payload-bound, short-lived, and reauth
     await assert.rejects(() => confirmation.consumeAssistantConfirmation(f.doctor.scope, "", payload, async () => { unconfirmedExecution = true; return "ran"; }));
     assert.equal(unconfirmedExecution, false);
 
-    const practitioner = (await f.d.query("INSERT INTO clinic_practitioners(clinic_id,user_id,display_name,specialty) VALUES ($1,$2,'پزشک','عمومی') RETURNING id", [f.a, f.doctor.id])).rows[0].id;
+    const practitioner = (await f.d.query("INSERT INTO clinic_practitioners(clinic_id,user_id,display_name,specialty,credential_verified) VALUES ($1,$2,'پزشک','عمومی',true) RETURNING id", [f.a, f.doctor.id])).rows[0].id;
     const service = (await f.d.query("INSERT INTO services(clinic_id,name,duration_minutes,booking_policy,cancellation_policy,status) VALUES ($1,'ویزیت',30,'رزرو','لغو','published') RETURNING id", [f.a])).rows[0].id;
     const patientId = (await f.d.query("INSERT INTO patient_identities(phone_ciphertext,phone_lookup_hash) VALUES ('encrypted','lookup') RETURNING id")).rows[0].id;
     const appointmentId = (await f.d.query("INSERT INTO appointments(clinic_id,branch_id,practitioner_id,service_id,patient_id,patient_lookup_hash,tehran_date,starts_at,ends_at,time_zone,status,idempotency_hash,booking_policy_snapshot,cancellation_policy_snapshot,consent_version,reference_code) VALUES ($1,$2,$3,$4,$5,'lookup','2026-10-13',now(),now()+interval '30 minutes','Asia/Tehran','confirmed','idem','manual','policy','v1','reference') RETURNING id", [f.a, f.branchA, practitioner, service, patientId])).rows[0].id;

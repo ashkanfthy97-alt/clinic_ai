@@ -1,8 +1,11 @@
 import "server-only";
+import { isUuid } from "@/lib/http";
+import { normalizeDentalChart, type DentalChartModel, type DentalToothRecord } from "@/lib/dental/chart-model";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db/client";
-import { appointments, auditEvents, clinicPractitioners, clinicalNoteRevisions, clinicalNotes, dentalCharts, patientIdentities } from "@/db/schema";
+import { appointments, auditEvents, clinicPractitioners, clinicalNoteRevisions, clinicalNotes, dentalCharts, patientIdentities, clinics } from "@/db/schema";
+import { verifiedClinicalPractitioner } from "./verified-practitioner";
 import { requireClinicalAccess, type ClinicalActor, type ClinicalAuthorization } from "./access";
 import { assertClinicScope, AuthorizationError, type AuthorizedClinicScope } from "@/lib/auth/authorization";
 
@@ -13,29 +16,27 @@ function encryptionKey(): Buffer {
   if (!configured || !/^[a-f\d]{64}$/i.test(configured)) throw new Error("Clinical records unavailable");
   return Buffer.from(configured, "hex");
 }
-function encrypt(value: string): string {
+export function encryptClinicalValue(value: string): string {
   const iv = randomBytes(12), cipher = createCipheriv("aes-256-gcm", encryptionKey(), iv);
   const ciphertext = Buffer.concat([cipher.update(value, "utf8"), cipher.final()]);
   return `v1.${iv.toString("base64url")}.${cipher.getAuthTag().toString("base64url")}.${ciphertext.toString("base64url")}`;
 }
-function decrypt(value: string): string {
+export function decryptClinicalValue(value: string): string {
   const [version, iv, tag, ciphertext] = value.split(".");
   if (version !== "v1" || !iv || !tag || !ciphertext) throw new Error("Clinical records unavailable");
   const decipher = createDecipheriv("aes-256-gcm", encryptionKey(), Buffer.from(iv, "base64url"));
   decipher.setAuthTag(Buffer.from(tag, "base64url"));
   return Buffer.concat([decipher.update(Buffer.from(ciphertext, "base64url")), decipher.final()]).toString("utf8");
 }
+const encrypt = encryptClinicalValue;
+const decrypt = decryptClinicalValue;
 function boundedBody(value: unknown): string {
   if (typeof value !== "string" || !value.trim() || value.length > 12000) throw new Error("Invalid clinical note");
   return value.trim();
 }
-function validateTeeth(value: unknown): DentalChart {
-  if (!value || typeof value !== "object" || !Array.isArray((value as DentalChart).teeth) || (value as DentalChart).teeth.length > 64) throw new Error("Invalid dental chart");
-  const teeth = (value as DentalChart).teeth;
-  if (teeth.some((tooth) => !tooth || !Number.isInteger(tooth.tooth) || !/^[1-4][1-8]$/.test(String(tooth.tooth)) || !["mesial", "distal", "occlusal", "incisal", "buccal", "lingual", "cervical"].includes(tooth.surface) || !["healthy", "caries", "restoration", "missing", "crown", "implant", "unknown"].includes(tooth.condition))) throw new Error("Invalid dental chart");
-  return { teeth: teeth.map(({ tooth, surface, condition }) => ({ tooth, surface, condition })) };
-}
-export type DentalChart = { teeth: Array<{ tooth: number; surface: string; condition: string }> };
+const validateTeeth = normalizeDentalChart;
+export type DentalChart = DentalChartModel;
+
 type NoteInput = { patientId: string; clinicId: string; appointmentId: string; specialty: string; body: string };
 async function assertEncounter(connection: Pick<typeof db, "select">, auth: ClinicalAuthorization, appointmentId: string) {
   if (!auth.practitionerId || !auth.actorUserId || auth.appointmentId !== appointmentId) throw new AuthorizationError();
@@ -92,7 +93,7 @@ export async function appendClinicalNoteRevision(actor: ClinicalActor, input: { 
 export async function getClinicalNotes(actor: ClinicalActor, patientId: string, clinicId: string, appointmentId?: string) {
   const auth = await requireClinicalAccess(actor, patientId, clinicId, "read_records", db, false, appointmentId ? { appointmentId, lock: false } : undefined);
   const notes = await db.select({ id: clinicalNotes.id, appointmentId: clinicalNotes.appointmentId, practitionerId: clinicalNotes.practitionerId, specialty: clinicalNotes.specialty, createdAt: clinicalNotes.createdAt })
-    .from(clinicalNotes).where(and(eq(clinicalNotes.clinicId, auth.clinicId), eq(clinicalNotes.patientId, auth.patientId), ...(appointmentId ? [eq(clinicalNotes.appointmentId, appointmentId)] : [])))
+    .from(clinicalNotes).where(and(eq(clinicalNotes.clinicId, auth.clinicId), eq(clinicalNotes.patientId, auth.patientId), ...(auth.actorUserId && auth.specialty ? [eq(clinicalNotes.specialty, auth.specialty)] : []), ...(appointmentId ? [eq(clinicalNotes.appointmentId, appointmentId)] : [])))
     .orderBy(desc(clinicalNotes.createdAt)).limit(50);
   const result = [];
   for (const note of notes) {
@@ -104,17 +105,20 @@ export async function getClinicalNotes(actor: ClinicalActor, patientId: string, 
   return result;
 }
 
-export async function listDoctorClinicalAppointments(scope: AuthorizedClinicScope) {
+export async function listDoctorClinicalAppointments(scope: AuthorizedClinicScope, filter: { patientId?: string; appointmentId?: string } = {}) {
   if (scope.role !== "doctor") throw new AuthorizationError();
   await assertClinicScope(scope, ["doctor"]);
+  if ((filter.patientId && !isUuid(filter.patientId)) || (filter.appointmentId && !isUuid(filter.appointmentId))) return [];
   return db.select({ patientId: appointments.patientId, appointmentId: appointments.id, referenceCode: appointments.referenceCode, startsAt: appointments.startsAt, status: appointments.status, specialty: clinicPractitioners.specialty })
-    .from(appointments).innerJoin(clinicPractitioners, and(eq(clinicPractitioners.id, appointments.practitionerId), eq(clinicPractitioners.clinicId, appointments.clinicId)))
-    .where(and(eq(appointments.clinicId, scope.clinicId), eq(clinicPractitioners.userId, scope.userId), eq(clinicPractitioners.active, true), inArray(appointments.status, ["confirmed", "arrived", "completed"])))
+    .from(appointments).innerJoin(clinicPractitioners, and(eq(clinicPractitioners.id, appointments.practitionerId), eq(clinicPractitioners.clinicId, appointments.clinicId))).innerJoin(clinics, eq(clinics.id, appointments.clinicId))
+    .where(and(eq(appointments.clinicId, scope.clinicId), eq(clinicPractitioners.userId, scope.userId), verifiedClinicalPractitioner(), inArray(appointments.status, ["confirmed", "arrived", "completed"]), ...(filter.patientId ? [eq(appointments.patientId, filter.patientId)] : []), ...(filter.appointmentId ? [eq(appointments.id, filter.appointmentId)] : [])))
     .orderBy(desc(appointments.startsAt)).limit(100);
 }
 
-export async function saveDentalChart(actor: ClinicalActor, input: { patientId: string; clinicId: string; appointmentId: string; tooth: DentalChart["teeth"][number] }) {
-  const tooth = validateTeeth({ teeth: [input.tooth] }).teeth[0];
+export async function saveDentalChart(actor: ClinicalActor, input: { patientId: string; clinicId: string; appointmentId: string; tooth?: DentalChart["teeth"][number]; record?: DentalToothRecord }) {
+  if ((!input.tooth && !input.record) || (input.tooth && input.record)) throw new Error("Invalid dental chart");
+  const tooth = input.tooth ? validateTeeth({ teeth: [input.tooth] }).teeth[0] : null;
+  const record = input.record ? validateTeeth({ teeth: [], records: [{ ...input.record, updatedAt: new Date().toISOString() }] }).records[0] : null;
   return db.transaction(async (tx) => {
     const auth = await requireClinicalAccess(actor, input.patientId, input.clinicId, "write_dental_chart", tx, true, { appointmentId: input.appointmentId, lock: true });
     await assertEncounter(tx, auth, input.appointmentId);
@@ -122,13 +126,13 @@ export async function saveDentalChart(actor: ClinicalActor, input: { patientId: 
     if (!patient) throw new AuthorizationError();
     const [existing] = await tx.select({ id: dentalCharts.id, chartCiphertext: dentalCharts.chartCiphertext }).from(dentalCharts)
       .where(and(eq(dentalCharts.clinicId, auth.clinicId), eq(dentalCharts.patientId, auth.patientId))).for("update").limit(1);
-    const current = existing ? validateTeeth(JSON.parse(decrypt(existing.chartCiphertext))) : { teeth: [] };
-    const chart = validateTeeth({ teeth: [...current.teeth.filter((entry) => !(entry.tooth === tooth.tooth && entry.surface === tooth.surface)), tooth] });
+    const current = existing ? validateTeeth(JSON.parse(decrypt(existing.chartCiphertext))) : { teeth: [], records: [] };
+    const chart = validateTeeth({ teeth: tooth ? [...current.teeth.filter((entry) => !(entry.tooth === tooth.tooth && entry.surface === tooth.surface)), tooth] : current.teeth, records: record ? [...current.records.filter((entry) => entry.fdiNumber !== record.fdiNumber), record] : current.records });
     const [saved] = existing
       ? await tx.update(dentalCharts).set({ appointmentId: input.appointmentId, practitionerId: auth.practitionerId!, specialty: auth.specialty!, chartCiphertext: encrypt(JSON.stringify(chart)), updatedAt: new Date() }).where(eq(dentalCharts.id, existing.id)).returning({ id: dentalCharts.id })
       : await tx.insert(dentalCharts).values({ clinicId: auth.clinicId, patientId: auth.patientId, appointmentId: input.appointmentId, practitionerId: auth.practitionerId!, specialty: auth.specialty!, chartCiphertext: encrypt(JSON.stringify(chart)) }).returning({ id: dentalCharts.id });
     await tx.insert(auditEvents).values({ actorUserId: auth.actorUserId, clinicId: auth.clinicId, action: "clinical.dental_chart.updated", targetType: "dental_chart", targetId: saved.id, metadata: {} });
-    return { id: saved.id, teeth: chart.teeth };
+    return { id: saved.id, ...chart };
   });
 }
 

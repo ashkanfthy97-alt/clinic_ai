@@ -15,16 +15,20 @@ import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import {
   auditEvents,
+  applicationMedia,
+  clinicApplications,
   clinicMedia,
-  clinicMemberships,
   clinics,
 } from "@/db/schema";
 import {
   assertPlatformAdmin,
+  assertClinicScope,
   type PlatformAdminContext,
 } from "@/lib/auth/authorization";
 import type { AuthorizedClinicScope } from "@/lib/auth/authorization";
+import { requireDoctorAccount } from "@/lib/platform/doctor-onboarding";
 import { isUuid } from "@/lib/http";
+import { lockMediaApplicant } from "./authority";
 export const MAX_MEDIA_BYTES = 5 * 1024 * 1024;
 const MAX_FILES = 20,
   MAX_CLINIC_BYTES = 50 * 1024 * 1024;
@@ -56,21 +60,7 @@ export interface ClinicMediaStorage {
   delete(scope: AuthorizedClinicScope, mediaId: string): Promise<void>;
 }
 async function owner(scope: AuthorizedClinicScope) {
-  const [row] = await db
-    .select({ id: clinicMemberships.id })
-    .from(clinicMemberships)
-    .innerJoin(clinics, eq(clinics.id, clinicMemberships.clinicId))
-    .where(
-      and(
-        eq(clinicMemberships.clinicId, scope.clinicId),
-        eq(clinicMemberships.userId, scope.userId),
-        eq(clinicMemberships.role, "owner"),
-        eq(clinicMemberships.active, true),
-        eq(clinics.status, "active"),
-      ),
-    )
-    .limit(1);
-  if (!row) throw new Error("Not authorized");
+  await assertClinicScope(scope, ["owner", "doctor"]);
 }
 export class LocalClinicMediaStorage implements ClinicMediaStorage {
   private root: string;
@@ -103,8 +93,66 @@ export class LocalClinicMediaStorage implements ClinicMediaStorage {
         .from(clinicMedia)
         .where(eq(clinicMedia.storageKey, key))
         .limit(1);
-      if (!row) await unlink(path);
+      const [appRow] = !row ? await db.select({ id: applicationMedia.id }).from(applicationMedia).where(eq(applicationMedia.storageKey, key)).limit(1) : [];
+      if (!row && !appRow) await unlink(path);
     }
+  }
+  async putApplication(input: { data: Buffer; contentType: string; alt: string }) {
+    const user = await requireDoctorAccount();
+    if (!input.data.length || input.data.length > MAX_MEDIA_BYTES || !input.alt.trim() || input.alt.length > 300) throw new Error("Invalid media");
+    const image = sharp(input.data, { failOn: "warning", limitInputPixels: 40000000, animated: false });
+    const metadata = await image.metadata();
+    if (!metadata.format || !(metadata.format in formats) || (metadata.pages ?? 1) > 1) throw new Error("Invalid media");
+    const format = metadata.format as keyof typeof formats, config = formats[format];
+    if (input.contentType !== config.mime) throw new Error("Invalid media");
+    const { data, info } = await image.rotate().toFormat(format).toBuffer({ resolveWithObject: true });
+    if (!data.length || data.length > MAX_MEDIA_BYTES) throw new Error("Invalid media");
+    await this.cleanupIncomplete();
+    const key = randomBytes(32).toString("hex") + "." + config.extension;
+    const staging = join(this.root, "staging", randomBytes(32).toString("hex") + ".tmp"), final = this.path(key);
+    try {
+      await writeFile(staging, data, { flag: "wx", mode: 0o600 });
+      return await db.transaction(async (tx) => {
+        await lockMediaApplicant(user, tx);
+        const [app] = await tx.select().from(clinicApplications).where(eq(clinicApplications.applicantUserId, user.id)).for("update");
+        if (!app || app.status === "approved") throw new Error("Not authorized");
+        const [quota] = await tx.select({ count: sql<number>`count(*)::int`, bytes: sql<number>`coalesce(sum(${applicationMedia.byteSize}),0)::int` }).from(applicationMedia).where(eq(applicationMedia.applicationId, app.id));
+        if (quota.count >= 10 || quota.bytes + data.length > 25 * 1024 * 1024) throw new Error("Media quota reached");
+        const [media] = await tx.insert(applicationMedia).values({ applicationId: app.id, uploadedBy: user.id, storageKey: key, alt: input.alt.trim(), contentType: config.mime, byteSize: data.length, width: info.width, height: info.height, checksum: createHash("sha256").update(data).digest("hex") }).returning({ id: applicationMedia.id });
+        await rename(staging, final);
+        await tx.insert(auditEvents).values({ actorUserId: user.id, action: "application_media.uploaded", targetType: "application_media", targetId: media.id });
+        return media;
+      });
+    } catch { await Promise.allSettled([unlink(staging), unlink(final)]); throw new Error("Media unavailable"); }
+  }
+  async deleteApplicationMedia(mediaId: string) {
+    const user = await requireDoctorAccount();
+    if (!isUuid(mediaId)) throw new Error("Invalid media");
+    const key = await db.transaction(async (tx) => {
+      await lockMediaApplicant(user, tx);
+      const [app] = await tx.select().from(clinicApplications).where(eq(clinicApplications.applicantUserId, user.id)).for("update");
+      if (!app || app.status === "approved") throw new Error("Not authorized");
+      const [image] = await tx.select().from(applicationMedia).where(and(eq(applicationMedia.id, mediaId), eq(applicationMedia.applicationId, app.id))).for("update");
+      if (!image) throw new Error("Not authorized");
+      await tx.delete(applicationMedia).where(eq(applicationMedia.id, image.id));
+      await tx.insert(auditEvents).values({ actorUserId: user.id, action: "application_media.deleted", targetType: "application_media", targetId: image.id });
+      return image.storageKey;
+    });
+    await unlink(this.path(key)).catch(() => undefined);
+  }
+  async getApplicationMediaForReview(actor: PlatformAdminContext, applicationId: string, mediaId: string) {
+    await assertPlatformAdmin(actor);
+    if (!isUuid(applicationId) || !isUuid(mediaId)) throw new Error("Invalid media");
+    const [row] = await db.select().from(applicationMedia).where(and(eq(applicationMedia.id, mediaId), eq(applicationMedia.applicationId, applicationId))).limit(1);
+    if (!row) throw new Error("Not authorized");
+    return { data: await readFile(this.path(row.storageKey)), contentType: row.contentType };
+  }
+  async getApplicationMedia(mediaId: string) {
+    const user = await requireDoctorAccount();
+    if (!isUuid(mediaId)) throw new Error("Invalid media");
+    const [row] = await db.select({ media: applicationMedia }).from(applicationMedia).innerJoin(clinicApplications, eq(clinicApplications.id, applicationMedia.applicationId)).where(and(eq(applicationMedia.id, mediaId), eq(clinicApplications.applicantUserId, user.id))).limit(1);
+    if (!row) throw new Error("Not authorized");
+    return { data: await readFile(this.path(row.media.storageKey)), contentType: row.media.contentType };
   }
   async put(input: MediaInput) {
     await owner(input.scope);
@@ -149,6 +197,7 @@ export class LocalClinicMediaStorage implements ClinicMediaStorage {
     try {
       await writeFile(staging, data, { flag: "wx", mode: 0o600 });
       const result = await db.transaction(async (tx) => {
+        await assertClinicScope(input.scope, ["owner", "doctor"], tx, true);
         await tx
           .select({ id: clinics.id })
           .from(clinics)
@@ -297,6 +346,7 @@ export class LocalClinicMediaStorage implements ClinicMediaStorage {
     await owner(scope);
     if (!isUuid(mediaId)) throw new Error("Invalid media");
     const storageKey = await db.transaction(async (tx) => {
+      await assertClinicScope(scope, ["owner", "doctor"], tx, true);
       await tx
         .select({ id: clinics.id })
         .from(clinics)

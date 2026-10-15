@@ -8,7 +8,7 @@ import { genericFailure, isSameOriginMutation, isUuid, readJsonObject } from "@/
 import { generateBookableSlots, wallTimeToUtc } from "@/lib/availability/generate";
 export const runtime = "nodejs";
 type Context = { params: Promise<{ clinicId: string }> };
-const roles = ["owner", "manager", "receptionist"] as const;
+const roles = ["owner", "manager", "doctor", "receptionist"] as const;
 export async function GET(_request: Request, context: Context) {
   try {
     const { clinicId } = await context.params; const scope = await requireClinicMembership(clinicId, roles);

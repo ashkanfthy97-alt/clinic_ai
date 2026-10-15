@@ -21,6 +21,7 @@ export async function requestPatientOtp(rawMobile: unknown, purpose: unknown, in
   const mobile = normalizeIranianMobile(rawMobile);
   if (!mobile || !validPurpose(purpose)) return { accepted: false };
   if (!smsProvider.configured) throw new Error("SMS unavailable");
+  if (!await consumeAuthRateLimit({scope:"sms_global",identifier:"otp_sms",maximum:100,windowMs:900000})) return {accepted:true,developmentCode:undefined};
   const { patientPhoneLookupHash } = await import("./phone");
   const lookup = patientPhoneLookupHash(mobile);
   const [byPhone, byIp] = await Promise.all([

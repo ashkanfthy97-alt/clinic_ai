@@ -29,6 +29,7 @@ test('pwa: install manifest references usable PNGs and Persian offline shell dis
   assert.equal(typeof module.default, 'function', 'manifest must exist');
   const manifest = module.default();
   assert.equal(manifest.display, 'standalone'); assert.equal(manifest.dir, 'rtl');
+  assert.equal(manifest.short_name, 'Clinic AI'); assert.equal(manifest.theme_color, '#2864db');
   for (const icon of manifest.icons) {
     const png = await readFile(new URL(`../public${icon.src}`, import.meta.url));
     assert.equal(png.readUInt32BE(16), Number(icon.sizes.split('x')[0]));

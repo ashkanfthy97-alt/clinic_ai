@@ -1,5 +1,6 @@
 "use client";
 import { useState, type FormEvent } from "react";
+import Link from "next/link";
 export function MfaEnrollment() {
   const [secret, setSecret] = useState(""),
     [code, setCode] = useState(""),
@@ -93,9 +94,9 @@ export function MfaEnrollment() {
             rows={8}
             value={codes.join("\n")}
           />
-          <a className="button" href="/workspace/platform">
+          <Link className="button" href="/workspace/platform">
             رفتن به مدیریت پلتفرم
-          </a>
+          </Link>
         </>
       )}
       <p role="status" aria-live="polite">

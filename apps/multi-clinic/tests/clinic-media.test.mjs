@@ -26,7 +26,11 @@ test("media rejects hostile content and serves approved media only in its publis
       "INSERT INTO clinic_memberships(clinic_id,user_id,role) VALUES ($1,$2,'owner')",
       [clinicId, userId],
     );
-    const scope = { userId, clinicId, role: "owner" };
+    const auth = await import("../src/lib/auth/session.ts");
+    const session = await auth.createSession(userId);
+    const cookie = auth.sessionCookieName() + "=" + session.token;
+    const { requireClinicMembership } = await import("../src/lib/auth/authorization.ts");
+    const scope = await withRequest(new Request("http://localhost:3100", { headers: { cookie } }), () => requireClinicMembership(clinicId, ["owner"]));
     const data = await sharp({
       create: { width: 12, height: 10, channels: 3, background: "red" },
     })
@@ -96,9 +100,6 @@ test("media rejects hostile content and serves approved media only in its publis
       ).status,
       404,
     );
-    const auth = await import("../src/lib/auth/session.ts");
-    const session = await auth.createSession(userId);
-    const cookie = auth.sessionCookieName() + "=" + session.token;
     const privateRequest = new Request("http://localhost:3100", {
       headers: { cookie },
     });
@@ -165,6 +166,39 @@ test("media rejects hostile content and serves approved media only in its publis
       19,
       "rollback, replacement and deletion leave no file leaks",
     );
+    // Deterministically change authority after the public preflight succeeds,
+    // immediately before the mutation transaction starts. This exercises the
+    // real PGlite query path; PostgreSQL lock interleavings remain native tests.
+    const { db } = await import("../src/db/client.ts");
+    const transaction = db.transaction;
+    const remaining = (await d.query("SELECT id FROM clinic_media LIMIT 1")).rows[0].id;
+    const revocations = [
+      ["membership", "UPDATE clinic_memberships SET active=false", "UPDATE clinic_memberships SET active=true"],
+      ["role", "UPDATE clinic_memberships SET role='receptionist'", "UPDATE clinic_memberships SET role='owner'"],
+      ["session", "UPDATE sessions SET revoked_at=now()", "UPDATE sessions SET revoked_at=NULL"],
+      ["account", "UPDATE users SET disabled_at=now()", "UPDATE users SET disabled_at=NULL"],
+      ["clinic", "UPDATE clinics SET status='suspended'", "UPDATE clinics SET status='active'"],
+    ];
+    for (const operation of ["put", "delete"]) {
+      for (const [label, revoke, restore] of revocations) {
+        let entered = false;
+        db.transaction = async (...args) => {
+          entered = true;
+          await d.exec(revoke);
+          return transaction.apply(db, args);
+        };
+        try {
+          await assert.rejects(operation === "put" ? storage.put(input) : storage.delete(scope, remaining), `${operation} must reject revoked ${label}`);
+          assert.equal(entered, true, "revocation must occur after preflight");
+          assert.equal((await d.query("SELECT count(*)::int AS count FROM clinic_media")).rows[0].count, 19);
+          assert.equal((await readdir(join(root, "files"))).length, 19);
+          assert.equal((await readdir(join(root, "staging"))).length, 0);
+        } finally {
+          db.transaction = transaction;
+          await d.exec(restore);
+        }
+      }
+    }
   } finally {
     await d.close();
     await rm(root, { recursive: true, force: true });

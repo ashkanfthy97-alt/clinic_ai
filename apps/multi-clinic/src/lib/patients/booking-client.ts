@@ -11,7 +11,7 @@ export class BookingClient {
   private verifiedPatientId: string | null = null;
   private intent = "";
   private key = "";
-  constructor(private fetcher: Fetcher = fetch, private createKey: () => string = newKey) {}
+  constructor(private fetcher: Fetcher = fetch, private createKey: () => string = newKey) { const request = fetcher; this.fetcher = (input, init) => request(input, init); }
   changeMobile(raw: string) {
     const mobile = normalizeIranianMobile(raw);
     if (mobile !== this.mobile) { this.mobile = mobile; this.verifiedMobile = null; this.verifiedPatientId = null; this.intent = ""; this.key = ""; }

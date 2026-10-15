@@ -127,14 +127,13 @@ test("operations enforce tenant, role, branch assignments and onboarding identit
       cancellationPolicy: "۲۴ ساعت",
       status: "published",
     });
-    await assert.rejects(() =>
-      ops.saveWeeklySchedule(f.doctor.scope, {
+    // The approved redesign makes the doctor the clinic administrator.
+    await ops.saveWeeklySchedule(f.doctor.scope, {
         branchId: f.branchA,
         weekday: 1,
         startMinute: 540,
         endMinute: 720,
-      }),
-    );
+      });
     await ops.saveWeeklySchedule(f.doctor.scope, {
       branchId: f.branchA,
       practitionerId: p.id,

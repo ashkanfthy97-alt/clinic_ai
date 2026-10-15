@@ -7,8 +7,9 @@ test("clinical records are limited to the patient, assigned doctor, and specialt
   process.env.CLINICAL_RECORD_ENCRYPTION_KEY = "ab".repeat(32);
   process.env.PATIENT_SESSION_SECRET = "patient-session-secret-with-more-than-32-characters";
   try {
+    await f.d.query("UPDATE clinics SET treatment_category='دندان‌پزشکی' WHERE id=$1", [f.a]);
     const practitioner = (await f.d.query(
-      "INSERT INTO clinic_practitioners(clinic_id,user_id,display_name,specialty) VALUES ($1,$2,'پزشک','دندان‌پزشکی') RETURNING id",
+      "INSERT INTO clinic_practitioners(clinic_id,user_id,display_name,specialty,credential_verified) VALUES ($1,$2,'پزشک','دندان‌پزشکی',true) RETURNING id",
       [f.a, f.doctor.id],
     )).rows[0].id;
     const service = (await f.d.query(
@@ -72,7 +73,7 @@ test("clinical records are limited to the patient, assigned doctor, and specialt
     const sessionApi = await import("../src/lib/auth/session.ts");
     const otherSession = await sessionApi.createSession(otherDoctor);
     const otherScope = await f.withRequest(f.mutation("/test", {}, `${sessionApi.sessionCookieName()}=${otherSession.token}`), () => f.requireClinicMembership(f.a, ["doctor"]));
-    assert.deepEqual(await records.getClinicalNotes(otherScope, patients[1], f.a), []);
+    await assert.rejects(() => records.getClinicalNotes(otherScope, patients[1], f.a));
     await assert.rejects(() => records.getDentalChart(otherScope, patients[1], f.a, patientTwoAppointmentId));
     assert.equal(JSON.stringify((await f.d.query("SELECT metadata FROM audit_events WHERE target_type='clinical_note'")).rows).includes("محرمانه"), false);
   } finally { await f.d.close(); }

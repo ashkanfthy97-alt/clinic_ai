@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, writeFile, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -54,3 +54,6 @@ test('deployment configuration protects clinical secrets and persistent media wi
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+// Local database files and private browser artifacts must never enter an image.
+test('docker context excludes isolated local data',async()=>{const source=await readFile(new URL('../.dockerignore',import.meta.url),'utf8');assert.match(source,/^\.local-dev$/m);});

@@ -1,3 +1,5 @@
+import { assistantProviderWindows, assistantProviderOperations } from "./provider-limit-schema";
+export { assistantProviderWindows, assistantProviderOperations } from "./provider-limit-schema";
 import {
   boolean,
   check,
@@ -14,6 +16,8 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import { medicalBuildings } from "./medical-building-schema";
+export { medicalBuildings } from "./medical-building-schema";
 
 export const platformRoleEnum = pgEnum("platform_role", [
   "member",
@@ -64,6 +68,8 @@ export const users = pgTable(
     email: text("email").notNull(),
     displayName: text("display_name").notNull(),
     passwordHash: text("password_hash"),
+    accountKind: text("account_kind").notNull().default("staff"),
+    medicalLicenseNumber: text("medical_license_number"),
     platformRole: platformRoleEnum("platform_role").notNull().default("member"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -71,6 +77,7 @@ export const users = pgTable(
     disabledAt: timestamp("disabled_at", { withTimezone: true }),
   },
   (table) => [
+    check("users_account_kind_check", sql`${table.accountKind} IN ('staff','doctor')`),
     uniqueIndex("users_email_lower_unique").on(sql`lower(${table.email})`),
     uniqueIndex("users_single_platform_admin_unique")
       .on(table.platformRole)
@@ -140,6 +147,7 @@ export const clinicBranches = pgTable(
       .references(() => clinics.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     buildingName: text("building_name"),
+    buildingId: uuid("building_id").references(() => medicalBuildings.id, { onDelete: "restrict" }),
     city: text("city").notNull(),
     address: text("address").notNull(),
     timeZone: text("time_zone").notNull().default("Asia/Tehran"),
@@ -180,6 +188,8 @@ export const clinicApplications = pgTable(
   "clinic_applications",
   {
     id: uuid("id").defaultRandom().primaryKey(),
+    applicantUserId: uuid("applicant_user_id").references(() => users.id, { onDelete: "restrict" }),
+    approvedClinicId: uuid("approved_clinic_id").references(() => clinics.id, { onDelete: "restrict" }),
     clinicName: text("clinic_name").notNull(),
     legalName: text("legal_name"),
     consentVersion: text("consent_version"),
@@ -202,6 +212,7 @@ export const clinicApplications = pgTable(
       .defaultNow(),
   },
   (table) => [
+    uniqueIndex("clinic_applications_applicant_unique").on(table.applicantUserId).where(sql`${table.applicantUserId} IS NOT NULL`),
     index("clinic_applications_status_created_idx").on(
       table.status,
       table.createdAt,
@@ -217,6 +228,19 @@ export const clinicApplications = pgTable(
     ),
   ],
 );
+
+export const applicationMedia = pgTable("application_media", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  applicationId: uuid("application_id").notNull().references(() => clinicApplications.id, { onDelete: "cascade" }),
+  uploadedBy: uuid("uploaded_by").notNull().references(() => users.id),
+  storageKey: text("storage_key").notNull(),
+  alt: text("alt").notNull(),
+  contentType: text("content_type").notNull(),
+  byteSize: integer("byte_size").notNull(),
+  width: integer("width").notNull(),
+  height: integer("height").notNull(),
+  checksum: text("checksum").notNull(),
+}, (t) => [uniqueIndex("application_media_storage_key_unique").on(t.storageKey), index("application_media_application_idx").on(t.applicationId)]);
 
 export const clinicMemberships = pgTable(
   "clinic_memberships",
@@ -797,7 +821,88 @@ export const assistantConfirmations = pgTable("assistant_confirmations", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index("assistant_confirmations_actor_clinic_idx").on(t.actorUserId, t.clinicId, t.expiresAt)]);
 
+export const clinicPatientProfiles = pgTable("clinic_patient_profiles", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  clinicId: uuid("clinic_id").notNull().references(() => clinics.id, { onDelete: "restrict" }),
+  patientId: uuid("patient_id").notNull().references(() => patientIdentities.id, { onDelete: "restrict" }),
+  code: text("code").notNull(),
+  profileCiphertext: text("profile_ciphertext").notNull(),
+  status: text("status").notNull().default("active"),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("clinic_patient_profiles_tenant_patient_unique").on(t.clinicId, t.patientId), uniqueIndex("clinic_patient_profiles_tenant_code_unique").on(t.clinicId, t.code), check("clinic_patient_profiles_status_check", sql`${t.status} IN ('active','inactive')`)]);
+
+export const dentalTreatments = pgTable("dental_treatments", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  clinicId: uuid("clinic_id").notNull(),
+  patientId: uuid("patient_id").notNull(),
+  appointmentId: uuid("appointment_id").notNull(),
+  practitionerId: uuid("practitioner_id").notNull(),
+  toothRef: integer("tooth_ref"),
+  contentCiphertext: text("content_ciphertext").notNull(),
+  performedAt: timestamp("performed_at", { withTimezone: true }).notNull().defaultNow(),
+  deliveryStatus: text("delivery_status").notNull().default("pending"),
+  deliveryAttempts: integer("delivery_attempts").notNull().default(0),
+}, (t) => [foreignKey({ columns: [t.clinicId, t.appointmentId, t.patientId], foreignColumns: [appointments.clinicId, appointments.id, appointments.patientId] }), foreignKey({ columns: [t.clinicId, t.practitionerId], foreignColumns: [clinicPractitioners.clinicId, clinicPractitioners.id] }), index("dental_treatments_tenant_patient_idx").on(t.clinicId, t.patientId, t.performedAt), check("dental_treatments_tooth_check", sql`${t.toothRef} IS NULL OR (${t.toothRef} BETWEEN 11 AND 48 AND ${t.toothRef} % 10 BETWEEN 1 AND 8)`), check("dental_treatments_delivery_check", sql`${t.deliveryStatus} IN ('pending','sent','unconfigured','failed') AND ${t.deliveryAttempts} >= 0`)]);
+
+export const googleAccounts = pgTable("google_accounts", {
+  subject: text("subject").primaryKey(),
+  userId: uuid("user_id").references(() => users.id, { onDelete: "restrict" }),
+  patientId: uuid("patient_id").references(() => patientIdentities.id, { onDelete: "restrict" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [check("google_accounts_identity_check", sql`${t.userId} IS NOT NULL OR ${t.patientId} IS NOT NULL`)]);
+
+export const googleAttempts = pgTable("google_attempts", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  stateHash: text("state_hash").notNull().unique(),
+  browserHash: text("browser_hash").notNull(),
+  nonce: text("nonce").notNull(),
+  verifierCiphertext: text("verifier_ciphertext").notNull(),
+  role: text("role").notNull(),
+  origin: text("origin").notNull(),
+  linkUserId: uuid("link_user_id").references(() => users.id, { onDelete: "restrict" }),
+  linkSessionId: uuid("link_session_id").references(() => sessions.id, { onDelete: "restrict" }),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  consumedAt: timestamp("consumed_at", { withTimezone: true }),
+}, t => [check("google_attempts_role_check", sql`${t.role} IN ('doctor','receptionist','patient')`), index("google_attempts_expiry_idx").on(t.expiresAt)]);
+
+export const googlePending = pgTable("google_pending", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  tokenHash: text("token_hash").notNull().unique(),
+  subject: text("subject").notNull(),
+  email: text("email").notNull(),
+  displayName: text("display_name").notNull(),
+  role: text("role").notNull(),
+  origin: text("origin").notNull(),
+  linkUserId: uuid("link_user_id").references(() => users.id, { onDelete: "restrict" }),
+  linkSessionId: uuid("link_session_id").references(() => sessions.id, { onDelete: "restrict" }),
+  phoneLookupHash: text("phone_lookup_hash"),
+  phoneCiphertext: text("phone_ciphertext"),
+  codeHash: text("code_hash"),
+  codeExpiresAt: timestamp("code_expires_at", { withTimezone: true }),
+  codeAttempts: integer("code_attempts").notNull().default(0),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  consumedAt: timestamp("consumed_at", { withTimezone: true }),
+}, t => [check("google_pending_role_check", sql`${t.role} IN ('doctor','receptionist','patient')`), index("google_pending_expiry_idx").on(t.expiresAt)]);
+
+export const staffVerifiedPhones = pgTable("staff_verified_phones", {
+  userId: uuid("user_id").primaryKey().references(() => users.id, { onDelete: "restrict" }),
+  phoneLookupHash: text("phone_lookup_hash").notNull().unique(),
+  phoneCiphertext: text("phone_ciphertext").notNull(),
+  verifiedAt: timestamp("verified_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const schema = {
+  googleAccounts,
+  googleAttempts,
+  googlePending,
+  staffVerifiedPhones,
+  assistantProviderWindows,
+  assistantProviderOperations,
+  medicalBuildings,
+  clinicPatientProfiles,
+  dentalTreatments,
   clinicPractitioners,
   services,
   practitionerBranches,

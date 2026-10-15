@@ -1,0 +1,22 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomBytes} from 'node:crypto';
+const target=process.env.LOCAL_TEST_DATABASE_URL;
+test('native PostgreSQL Google callback, SMS consumption and revoked linking are atomic',{skip:!target},async()=>{
+ const parsed=new URL(target);assert.ok(['localhost','127.0.0.1','[::1]'].includes(parsed.hostname));assert.match(parsed.pathname,/_test$/);
+ const {Pool}=await import('pg'),{readdir,readFile}=await import('node:fs/promises');const adminUrl=new URL(target);adminUrl.pathname='/postgres';const admin=new Pool({connectionString:adminUrl.href,max:2});const name='clinicai_google_test_'+randomBytes(6).toString('hex');await admin.query(`CREATE DATABASE "${name}"`);const connection=new URL(target);connection.pathname='/'+name;const pool=new Pool({connectionString:connection.href,max:12});
+ try{
+  const migrations=new URL('../src/db/migrations/',import.meta.url);for(const file of(await readdir(migrations)).filter(f=>f.endsWith('.sql')).sort())await pool.query(await readFile(new URL(file,migrations),'utf8'));
+  globalThis.networkHealthPool=pool;process.env.NODE_ENV='test';process.env.DATABASE_URL=connection.href;process.env.SESSION_SECRET='google-native-session-secret-32-characters';process.env.AUTH_RATE_LIMIT_SECRET='google-native-rate-secret-32-characters';process.env.PATIENT_PHONE_LOOKUP_SECRET='google-native-lookup-secret-32-characters';process.env.PATIENT_PHONE_ENCRYPTION_KEY='ab'.repeat(32);process.env.PATIENT_SESSION_SECRET='google-native-patient-secret-32-characters';process.env.PATIENT_OTP_PROVIDER='mock';process.env.GOOGLE_CLIENT_ID='test-client';process.env.GOOGLE_CLIENT_SECRET='test-secret';
+  const google=await import('../src/lib/auth/google.ts');const origin='http://localhost:3100';
+  const started=await google.startGoogle(origin,'doctor',null),state=new URL(started.url).searchParams.get('state');const callbacks=await Promise.allSettled(Array.from({length:10},()=>google.consumeGoogleAttempt(origin,state,started.browser)));assert.equal(callbacks.filter(r=>r.status==='fulfilled').length,1);
+  const attempt=callbacks.find(r=>r.status==='fulfilled').value;const token=await google.createGooglePending(attempt,{subject:'native-google-doctor',email:'google-doctor@test.local',displayName:'Doctor'});const otp=await google.requestGooglePhone(token,origin,'09122222221');const payload={mobile:'09122222221',code:otp.developmentCode,medicalLicenseNumber:'12345',consentAccepted:'yes'};
+  const completed=await Promise.allSettled(Array.from({length:10},()=>google.finishGoogle(token,origin,payload)));assert.equal(completed.filter(r=>r.status==='fulfilled').length,1);assert.equal((await pool.query('SELECT count(*)::int AS n FROM sessions')).rows[0].n,1);assert.equal((await pool.query('SELECT count(*)::int AS n FROM users')).rows[0].n,1);
+  const user=(await pool.query('SELECT id FROM users')).rows[0],session=(await pool.query('SELECT id FROM sessions')).rows[0];const linked=await google.startGoogle(origin,'doctor',{id:user.id,sessionId:session.id,platformRole:'member'});const linkAttempt=await google.consumeGoogleAttempt(origin,new URL(linked.url).searchParams.get('state'),linked.browser),pending=await google.createGooglePending(linkAttempt,{subject:'native-google-doctor',email:'google-doctor@test.local',displayName:'Doctor'}),linkOtp=await google.requestGooglePhone(pending,origin,'09122222221');
+  const blocker=await pool.connect();await blocker.query('BEGIN');await blocker.query('SELECT id FROM users WHERE id=$1 FOR NO KEY UPDATE',[user.id]);const result=Promise.allSettled([google.finishGoogle(pending,origin,{...payload,code:linkOtp.developmentCode})]);
+  try{
+   let waiting=false;for(let i=0;i<150;i++){waiting=(await pool.query("SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=$1 AND wait_event_type='Lock'",[name])).rows[0].n>0;if(waiting)break;await new Promise(r=>setTimeout(r,20));}assert.equal(waiting,true,'Google completion must wait on the authority lock');await blocker.query('UPDATE sessions SET revoked_at=now() WHERE id=$1',[session.id]);
+  }finally{await blocker.query('COMMIT');blocker.release();}
+  assert.equal((await result)[0].status,'rejected');assert.equal((await pool.query('SELECT count(*)::int AS n FROM sessions')).rows[0].n,1);
+ }finally{await pool.end();delete globalThis.networkHealthPool;delete process.env.DATABASE_URL;await admin.query(`DROP DATABASE IF EXISTS "${name}"`);await admin.end();}
+});

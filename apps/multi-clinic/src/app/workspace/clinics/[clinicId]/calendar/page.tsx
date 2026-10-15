@@ -1,0 +1,15 @@
+import { clinicWeekRange, clinicWeekDays } from "@/lib/dental/time";
+import Link from "next/link";
+import { requireClinicMembership } from "@/lib/auth/authorization";
+import { clinicDentalDashboard, listClinicPatients } from "@/lib/dental/patients";
+export const dynamic = "force-dynamic";
+export default async function ClinicCalendar({ params, searchParams }: { params: Promise<{ clinicId: string }>; searchParams: Promise<{ week?: string; doctor?: string }> }) {
+  const { clinicId } = await params, query = await searchParams, scope = await requireClinicMembership(clinicId, ["doctor", "receptionist"]);
+  const requested = query.week && /^\d{4}-\d{2}-\d{2}$/.test(query.week) ? new Date(`${query.week}T12:00:00+03:30`) : new Date();
+  const { start, end } = clinicWeekRange(Number.isFinite(requested.getTime()) ? requested : new Date());
+  const visits = await clinicDentalDashboard(scope, { from: start, through: end, doctorName: query.doctor || undefined }), patients = await listClinicPatients(scope, { patientIds: [...new Set(visits.map((visit) => visit.patientId))] });
+  const days = clinicWeekDays(start), key = (date: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tehran" }).format(date);
+  const href = (shift: number) => `/workspace/clinics/${clinicId}/calendar?week=${key(new Date(start.getTime() + shift * 86400000))}`;
+  const dentists = [...new Set(visits.map((visit) => visit.dentistName))];
+  return <section className="wrap page-section"><h1>تقویم هفتگی مطب</h1><p>{days[0].toLocaleDateString("fa-IR")} تا {days[6].toLocaleDateString("fa-IR")}</p><nav className="dashboard-toolbar"><Link className="button secondary" href={href(-7)}>هفتهٔ قبل</Link><Link className="button secondary" href={`/workspace/clinics/${clinicId}/calendar`}>این هفته</Link><Link className="button secondary" href={href(7)}>هفتهٔ بعد</Link></nav><form><input type="hidden" name="week" value={key(start)} /><label>پزشک<select name="doctor" defaultValue={query.doctor ?? ""}><option value="">همهٔ پزشکان</option>{dentists.map((name) => <option key={name}>{name}</option>)}</select></label><button className="button secondary">اعمال فیلتر</button></form><div className="card-grid">{days.map((day) => <section className="entry-card" key={key(day)}><h2>{day.toLocaleDateString("fa-IR", { weekday: "long", month: "long", day: "numeric", timeZone: "Asia/Tehran" })}</h2>{visits.filter((visit) => key(new Date(visit.startsAt)) === key(day) && (!query.doctor || query.doctor === visit.dentistName)).sort((a, b) => a.startsAt.localeCompare(b.startsAt)).map((visit) => { const patient = patients.find((row) => row.patientId === visit.patientId); return <article key={visit.appointmentId}><p>{new Date(visit.startsAt).toLocaleTimeString("fa-IR", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Tehran" })}</p><Link href={`/workspace/clinics/${clinicId}/patients/${visit.patientId}`}>{patient ? `${patient.profile.firstName} ${patient.profile.lastName}` : "بیمار"}</Link><p>{visit.dentistName}</p></article>; })}</section>)}</div></section>;
+}

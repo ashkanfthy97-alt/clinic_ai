@@ -8,7 +8,8 @@ test("clinical note revisions and dental chart endpoints stay bound to the selec
   const f = await fixture();
   process.env.CLINICAL_RECORD_ENCRYPTION_KEY = "ef".repeat(32);
   try {
-    const practitionerId = (await f.d.query("INSERT INTO clinic_practitioners(clinic_id,user_id,display_name,specialty) VALUES ($1,$2,'دندان‌پزشک','دندان‌پزشکی') RETURNING id", [f.a, f.doctor.id])).rows[0].id;
+    await f.d.query("UPDATE clinics SET treatment_category='دندان‌پزشکی' WHERE id=$1", [f.a]);
+    const practitionerId = (await f.d.query("INSERT INTO clinic_practitioners(clinic_id,user_id,display_name,specialty,credential_verified) VALUES ($1,$2,'دندان‌پزشک','دندان‌پزشکی',true) RETURNING id", [f.a, f.doctor.id])).rows[0].id;
     const serviceId = (await f.d.query("INSERT INTO services(clinic_id,name,duration_minutes,booking_policy,cancellation_policy,status) VALUES ($1,'درمان دندان',30,'رزرو','لغو','published') RETURNING id", [f.a])).rows[0].id;
     const patientId = (await f.d.query("INSERT INTO patient_identities(phone_ciphertext,phone_lookup_hash) VALUES ('encrypted','clinical-workflow-phone') RETURNING id")).rows[0].id;
     const insertAppointment = async (tehranDate, hash, reference, practitioner = practitionerId) => (await f.d.query("INSERT INTO appointments(clinic_id,branch_id,practitioner_id,service_id,patient_id,patient_lookup_hash,tehran_date,starts_at,ends_at,time_zone,status,idempotency_hash,booking_policy_snapshot,cancellation_policy_snapshot,consent_version,reference_code) VALUES ($1,$2,$3,$4,$5,$6,$7,now(),now()+interval '30 minutes','Asia/Tehran','confirmed',$8,'manual','policy','v1',$9) RETURNING id", [f.a, f.branchA, practitioner, serviceId, patientId, "clinical-workflow-phone", tehranDate, hash, reference])).rows[0].id;

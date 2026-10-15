@@ -9,3 +9,4 @@ media/
 backups/
 *.dump
 *.age
+.local-dev/

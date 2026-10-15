@@ -19,7 +19,7 @@ export default async function MediaPage({
   const { clinicId } = await params;
   let scope;
   try {
-    scope = await requireClinicMembership(clinicId, ["owner"]);
+    scope = await requireClinicMembership(clinicId, ["owner", "doctor"]);
   } catch {
     redirect("/access-denied");
   }

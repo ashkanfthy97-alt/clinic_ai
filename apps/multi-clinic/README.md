@@ -247,3 +247,8 @@ npm run build
 خطای دقیق build کانتینر: `ERROR: request returned 500 Internal Server Error for API route and version http://%2F%2F.%2Fpipe%2FdockerDesktopLinuxEngine/_ping, check if the server supports the requested API version`. بررسی `docker version` نیز HTTP 500 روی `dockerDesktopLinuxEngine/v1.56/version` داد. CLI نصب است؛ daemon قابل‌استفاده نبود. رفع/راه‌اندازی Docker Desktop در این مرحله انجام نشده و موفقیت container یا Node 22 داخل آن ادعا نمی‌شود.
 
 ساخت کانتینر، start واقعی کانتینر، مالکیت واقعی named volume، بار هدف PostgreSQL، backup/restore end-to-end، reverse proxy/TLS و تجربهٔ browser/PWA در محیط مقصد همچنان به اجرای جدا نیاز دارند؛ هیچ اتصال به VPS یا تغییر دامنه/provider انجام نشده است. آزمون نوبت بین شعبه‌ها رفتار ترتیبی و SQL قفل مشترک را در PGlite بررسی می‌کند؛ رقابت تراکنش‌های مستقل PostgreSQL اثبات نشده است. آزمون رابط handler واقعی component را با harness کنترل‌شده اجرا می‌کند؛ معادل اجرای مرورگر واقعی، نصب PWA یا تجربهٔ موبایل نیست. این راهنما آمادگی عملیاتی را توضیح می‌دهد و تأیید حقوقی/بالینی یا گواهی امنیت تولید نیست.
+
+
+## ورود گوگل و آماده‌سازی امنیت
+
+راهنمای فارسی [ورود گوگل و پیامک](docs/google-sign-in-fa.md) و [گزارش امنیت](docs/security-release-review-fa.md) را پیش از فعال‌سازی سرویس واقعی بخوانید. دکمهٔ گوگل بدون کلیدهای خصوصی Google Cloud غیرفعال است. اتصال سرویس، تأیید پیامک و عضویت مطب سه شرط مستقل‌اند.

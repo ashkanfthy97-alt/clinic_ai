@@ -6,8 +6,8 @@ import { generateBookableSlots } from "@/lib/availability/generate";
 import { assertClinicScope, AuthorizationError, type AuthorizedClinicScope } from "@/lib/auth/authorization";
 
 export async function getClinicReadiness(scope: AuthorizedClinicScope) {
-  if (scope.role !== "owner" && scope.role !== "manager") throw new AuthorizationError();
-  await assertClinicScope(scope, ["owner", "manager"]);
+  if (scope.role !== "owner" && scope.role !== "manager" && scope.role !== "doctor") throw new AuthorizationError();
+  await assertClinicScope(scope, ["owner", "manager", "doctor"]);
   const [clinic] = await db.select({ status: clinics.status, profileStatus: clinics.profileStatus }).from(clinics).where(eq(clinics.id, scope.clinicId)).limit(1);
   if (!clinic) throw new AuthorizationError();
   const [branch] = await db.select({ id: clinicBranches.id }).from(clinicBranches).where(and(eq(clinicBranches.clinicId, scope.clinicId), eq(clinicBranches.active, true), eq(clinicBranches.isPublished, true))).limit(1);
@@ -40,8 +40,8 @@ export async function getClinicReadiness(scope: AuthorizedClinicScope) {
 }
 
 export async function getClinicAggregateReport(scope: AuthorizedClinicScope, from: Date, through: Date) {
-  if (scope.role !== "owner" && scope.role !== "manager") throw new AuthorizationError();
-  await assertClinicScope(scope, ["owner", "manager"]);
+  if (scope.role !== "owner" && scope.role !== "manager" && scope.role !== "doctor") throw new AuthorizationError();
+  await assertClinicScope(scope, ["owner", "manager", "doctor"]);
   if (!(from instanceof Date) || !(through instanceof Date) || !Number.isFinite(from.getTime()) || !Number.isFinite(through.getTime()) || through <= from || through.getTime() - from.getTime() > 90 * 86400_000) throw new Error("Invalid report window");
   const appointmentRows = await db.select({ status: appointments.status, count: sql<number>`count(*)::int` }).from(appointments)
     .where(and(eq(appointments.clinicId, scope.clinicId), gte(appointments.startsAt, from), lt(appointments.startsAt, through))).groupBy(appointments.status);

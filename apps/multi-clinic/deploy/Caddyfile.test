@@ -1,11 +1,11 @@
-clinicai.ashkan9011.sbs {
+clinicai.ashkan9011.sbs, manager.ashkan9011.sbs, my.clinic.ashkan9011.sbs {
     encode zstd gzip
     header {
         X-Content-Type-Options nosniff
         Referrer-Policy strict-origin-when-cross-origin
         -Server
     }
-    @private path /api/* /workspace* /patient* /login* /password-recovery* /invitations* /clinic-application*
+    @private path /api/* /workspace* /patient* /login* /register* /verify-google* /password-recovery* /password-reset* /invitations* /clinic-application*
     header @private >Cache-Control "no-store"
     request_body {
         max_size 8MB

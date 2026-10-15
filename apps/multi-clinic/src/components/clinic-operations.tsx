@@ -65,8 +65,8 @@ export function OperationsPanel({
   data: Data;
   members: Member[];
 }) {
-  const manage = role === "owner" || role === "manager";
-  const scheduleManage = manage || role === "doctor";
+  const manage = role === "owner" || role === "manager" || role === "doctor";
+  const scheduleManage = manage;
   const branchOptions = data.branches.map((x) => ({
     value: x.id,
     label: x.name,

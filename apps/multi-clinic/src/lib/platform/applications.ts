@@ -1,23 +1,33 @@
 import "server-only";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, and, gt, isNull } from "drizzle-orm";
 import { db } from "@/db/client";
 import {
   auditEvents,
+  applicationMedia,
+  clinicMedia,
   clinicApplications,
   clinics,
+  clinicMemberships,
+  clinicPractitioners,
+  users,
+  sessions,
+  adminMfa,
   staffInvites,
 } from "@/db/schema";
 import {
   assertPlatformAdmin,
   requirePlatformAdmin,
+  AuthorizationError,
   type PlatformAdminContext,
 } from "@/lib/auth/authorization";
 
 export async function listPendingApplications() {
   await requirePlatformAdmin();
-  return db
+  const applications = await db
     .select({
       id: clinicApplications.id,
+      applicantUserId: clinicApplications.applicantUserId,
+      medicalLicenseNumber: users.medicalLicenseNumber,
       clinicName: clinicApplications.clinicName,
       legalName: clinicApplications.legalName,
       contactName: clinicApplications.contactName,
@@ -30,9 +40,11 @@ export async function listPendingApplications() {
       createdAt: clinicApplications.createdAt,
     })
     .from(clinicApplications)
+    .leftJoin(users, eq(users.id, clinicApplications.applicantUserId))
     .where(eq(clinicApplications.status, "pending"))
     .orderBy(asc(clinicApplications.createdAt))
     .limit(100);
+  return Promise.all(applications.map(async (application) => ({ ...application, images: await db.select({ id: applicationMedia.id, alt: applicationMedia.alt }).from(applicationMedia).where(eq(applicationMedia.applicationId, application.id)) })));
 }
 
 import { hashInviteToken, newOpaqueToken } from "@/lib/auth/crypto";
@@ -185,13 +197,25 @@ export async function reviewClinicApplication(
     throw new Error("Invalid slug");
   const token = choice === "approve" ? newOpaqueToken() : null,
     expiresAt = new Date(Date.now() + 7 * 86400000);
+  let linkedDoctor = false;
   await db.transaction(async (tx) => {
+    // Revalidate and retain admin authority for the full approval transaction.
+    const [administrator] = await tx.select({ id: users.id }).from(users).where(and(eq(users.id, actor.userId), eq(users.platformRole, "platform_admin"), isNull(users.disabledAt))).for("no key update");
+    if (!administrator) throw new AuthorizationError();
+    const [adminSession] = await tx.select({ id: sessions.id }).from(sessions).where(and(eq(sessions.id, actor.sessionId), eq(sessions.userId, actor.userId), isNull(sessions.revokedAt), gt(sessions.expiresAt, new Date()), gt(sessions.mfaVerifiedAt, new Date(Date.now() - 12 * 3600000)))).for("no key update");
+    if (!adminSession) throw new AuthorizationError();
+    const [mfa] = await tx.select({ id: adminMfa.userId }).from(adminMfa).where(and(eq(adminMfa.userId, actor.userId), gt(adminMfa.enabledAt, new Date(0)))).for("no key update");
+    if (!mfa) throw new AuthorizationError();
+    const [identity] = await tx.select({ applicantUserId: clinicApplications.applicantUserId }).from(clinicApplications).where(eq(clinicApplications.id, applicationId)).limit(1);
+    if (!identity) throw new ApplicationConflictError();
+    const [doctor] = identity.applicantUserId ? await tx.select().from(users).where(eq(users.id, identity.applicantUserId)).for("no key update") : [];
     const [app] = await tx
       .select()
       .from(clinicApplications)
       .where(eq(clinicApplications.id, applicationId))
       .for("update");
-    if (!app || app.status !== "pending") throw new ApplicationConflictError();
+    if (!app || app.status !== "pending" || app.applicantUserId !== identity.applicantUserId) throw new ApplicationConflictError();
+    linkedDoctor = Boolean(app.applicantUserId);
     let clinicId: string | null = null;
     if (choice === "approve" && token) {
       const [clinic] = await tx
@@ -203,12 +227,19 @@ export async function reviewClinicApplication(
           treatmentCategory: app.treatmentCategory,
           description: app.description,
           publicAddress: app.publicAddress,
-          status: "pending_setup",
+          status: app.applicantUserId ? "active" : "pending_setup",
           profileStatus: "draft",
         })
         .returning({ id: clinics.id });
       clinicId = clinic.id;
-      await tx.insert(staffInvites).values({
+      if (app.applicantUserId) {
+        if (!doctor || doctor.disabledAt || doctor.accountKind !== "doctor" || !doctor.medicalLicenseNumber) throw new ApplicationConflictError();
+        const images = await tx.select().from(applicationMedia).where(eq(applicationMedia.applicationId, app.id));
+        for (const image of images) await tx.insert(clinicMedia).values({ clinicId, uploadedBy: image.uploadedBy, storageKey: image.storageKey, alt: image.alt, decorative: false, contentType: image.contentType, byteSize: image.byteSize, width: image.width, height: image.height, checksum: image.checksum, status: "pending_review" });
+        await tx.delete(applicationMedia).where(eq(applicationMedia.applicationId, app.id));
+        await tx.insert(clinicMemberships).values({ clinicId, userId: doctor.id, role: "doctor", active: true, createdByUserId: actor.userId });
+        await tx.insert(clinicPractitioners).values({ clinicId, userId: doctor.id, displayName: doctor.displayName, specialty: app.treatmentCategory, credentialVerified: false });
+      } else await tx.insert(staffInvites).values({
         clinicId,
         email: app.contactEmail,
         role: "owner",
@@ -227,6 +258,7 @@ export async function reviewClinicApplication(
             : choice === "reject"
               ? "rejected"
               : "request_changes",
+        approvedClinicId: clinicId,
         reviewedAt: new Date(),
         reviewedByUserId: actor.userId,
         reviewReason: reason,
@@ -242,5 +274,5 @@ export async function reviewClinicApplication(
       metadata: { decision: choice },
     });
   });
-  return token ? { ok: true, invitationToken: token, expiresAt } : { ok: true };
+  return token && !linkedDoctor ? { ok: true, invitationToken: token, expiresAt } : { ok: true };
 }

@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, isNull, desc } from "drizzle-orm";
+import { and, eq, inArray, isNull, desc } from "drizzle-orm";
 import { db } from "@/db/client";
 import {
   auditEvents,
@@ -17,6 +17,7 @@ import {
   type PlatformAdminContext,
 } from "@/lib/auth/authorization";
 import { boundedText } from "@/lib/http";
+import { lockMediaAdmin } from "@/lib/media/authority";
 const verifiedFields = [
   "name",
   "treatmentCategory",
@@ -45,7 +46,7 @@ async function owner(scope: AuthorizedClinicScope) {
       and(
         eq(clinicMemberships.clinicId, scope.clinicId),
         eq(clinicMemberships.userId, scope.userId),
-        eq(clinicMemberships.role, "owner"),
+        inArray(clinicMemberships.role, ["owner", "doctor"]),
         eq(clinicMemberships.active, true),
         eq(clinics.status, "active"),
       ),
@@ -208,6 +209,7 @@ export async function reviewClinicProfile(
   if (verified.some((v) => !verifiedFields.includes(v)))
     throw new Error("Invalid verified attribute");
   await db.transaction(async (tx) => {
+    await lockMediaAdmin(actor, tx);
     const [clinic] = await tx
       .select()
       .from(clinics)
@@ -281,6 +283,7 @@ export async function reviewClinicMedia(
   )
     throw new Error("Invalid review");
   await db.transaction(async (tx) => {
+    await lockMediaAdmin(actor, tx);
     const [media] = await tx
       .select()
       .from(clinicMedia)

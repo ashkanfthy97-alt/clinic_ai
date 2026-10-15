@@ -9,7 +9,7 @@ test("staff day list and locked lifecycle enforce clinic/assigned doctor scope a
   try {
     const route = await import("../src/app/api/clinics/[clinicId]/appointments/route.ts").catch(() => null);
     assert.ok(route, "staff appointment handler must exist");
-    const [{ id: practitioner }] = (await f.d.query("INSERT INTO clinic_practitioners(clinic_id,user_id,display_name,specialty) VALUES ($1,$2,'پزشک','عمومی') RETURNING id", [f.a, f.doctor.id])).rows;
+    const [{ id: practitioner }] = (await f.d.query("INSERT INTO clinic_practitioners(clinic_id,user_id,display_name,specialty,credential_verified) VALUES ($1,$2,'پزشک','عمومی',true) RETURNING id", [f.a, f.doctor.id])).rows;
     const [{ id: otherPractitioner }] = (await f.d.query("INSERT INTO clinic_practitioners(clinic_id,display_name,specialty) VALUES ($1,'دیگر','عمومی') RETURNING id", [f.a])).rows;
     const [{ id: foreignPractitioner }] = (await f.d.query("INSERT INTO clinic_practitioners(clinic_id,display_name,specialty) VALUES ($1,'بیگانه','عمومی') RETURNING id", [f.b])).rows;
     const service = async (clinic) => (await f.d.query("INSERT INTO services(clinic_id,name,duration_minutes,booking_policy,cancellation_policy) VALUES ($1,'ویزیت',30,'رزرو','لغو') RETURNING id", [clinic])).rows[0].id;

@@ -31,10 +31,11 @@ export type CurrentUser = {
 export async function createSession(
   userId: string,
   mfaVerified = false,
+  connection: Pick<typeof db, "insert"> = db,
 ): Promise<{ token: string; expiresAt: Date }> {
   const token = newOpaqueToken();
   const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
-  await db.insert(sessions).values({
+  await connection.insert(sessions).values({
     userId,
     tokenHash: hashSessionToken(token),
     expiresAt,

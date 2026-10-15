@@ -8,3 +8,6 @@ media
 backups
 *.dump
 *.age
+.local-dev
+test-results
+playwright-report

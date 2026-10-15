@@ -1,0 +1,46 @@
+name: Multi-clinic release checks
+on:
+  pull_request:
+    paths: ['apps/multi-clinic/**', '.github/workflows/multi-clinic-checks.yml']
+  push:
+    paths: ['apps/multi-clinic/**', '.github/workflows/multi-clinic-checks.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: multi-clinic-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/multi-clinic
+    services:
+      postgres:
+        image: postgres:17-bookworm
+        env:
+          POSTGRES_PASSWORD: isolated-ci-only
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s --health-timeout 5s --health-retries 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: apps/multi-clinic/package-lock.json
+      - run: npm ci
+      - run: npm audit --omit=dev --audit-level=low
+      - run: npm run lint
+      - run: npx tsc --noEmit
+      - run: npx drizzle-kit check
+      - run: npm test -- --test-concurrency=2
+      - name: Native PostgreSQL concurrency and migration checks
+        run: node scripts/postgres-concurrency-check.mjs
+        env:
+          LOCAL_TEST_DATABASE_URL: postgresql://postgres:isolated-ci-only@127.0.0.1:5432/clinicai_concurrency_test
+      - run: npm run build

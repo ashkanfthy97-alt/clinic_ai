@@ -41,7 +41,7 @@ export async function getClinicForMember(scope: AuthorizedClinicScope) {
 }
 
 export async function listClinicMembers(scope: AuthorizedClinicScope) {
-  await assertClinicScope(scope, ["owner", "manager"]);
+  await assertClinicScope(scope, ["owner", "manager", "doctor"]);
   return db
     .select({
       userId: users.id,

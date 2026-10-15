@@ -1,8 +1,9 @@
+import { getRequestSurface } from "@/lib/host-policy";
 import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { db } from "@/db/client";
-import { users } from "@/db/schema";
-import { consumeMfaCode, isMfaEnrolled } from "@/lib/auth/mfa";
+import { users, adminMfa } from "@/db/schema";
+import { consumeMfaCode } from "@/lib/auth/mfa";
 import { createSession, sessionCookieName } from "@/lib/auth/session";
 import {
   canAttemptLoginFromRequest,
@@ -41,17 +42,29 @@ export async function POST(request: Request) {
       return genericFailure(401);
     }
 
+    const surface = getRequestSurface(request.headers.get("host") ?? new URL(request.url).host);
+    if (!surface || (surface === "manager" && user.platformRole !== "platform_admin") || (surface === "clinic" && user.platformRole === "platform_admin") || surface === "public") return genericFailure(403);
+    const [mfaSnapshot] = user.platformRole === "platform_admin" ? await db.select().from(adminMfa).where(eq(adminMfa.userId,user.id)).limit(1) : [];
     let mfaVerified = false;
     if (
       user.platformRole === "platform_admin" &&
-      (await isMfaEnrolled(user.id))
+      mfaSnapshot?.enabledAt
     ) {
       const code = boundedText(body.code, 64);
       if (!(await consumeMfaCode(user.id, code ?? "")))
         return genericFailure(401);
       mfaVerified = true;
     }
-    const session = await createSession(user.id, mfaVerified);
+    const session = await db.transaction(async tx => {
+      const [current] = await tx.select().from(users).where(eq(users.id,user.id)).for("no key update").limit(1);
+      if (!current || current.disabledAt || current.passwordHash !== user.passwordHash || current.platformRole !== user.platformRole || current.email !== user.email) return null;
+      if (current.platformRole === "platform_admin") {
+        const [mfa] = await tx.select().from(adminMfa).where(eq(adminMfa.userId,user.id)).for("update").limit(1);
+        if (Boolean(mfa?.enabledAt) !== Boolean(mfaSnapshot?.enabledAt) || (mfa?.enabledAt && (!mfaVerified || mfa.secretCiphertext !== mfaSnapshot?.secretCiphertext || mfa.enabledAt.getTime() !== mfaSnapshot?.enabledAt?.getTime()))) return null;
+      }
+      return createSession(user.id,mfaVerified,tx);
+    });
+    if (!session) return genericFailure(401);
     const response = NextResponse.json(
       { ok: true },
       { headers: { "Cache-Control": "no-store" } },
