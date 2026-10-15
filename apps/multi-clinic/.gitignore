@@ -5,8 +5,8 @@ out/
 next-env.d.ts
 .env*
 !.env.example
-media/
-backups/
+/media/
+/backups/
 *.dump
 *.age
 .local-dev/
