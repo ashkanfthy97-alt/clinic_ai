@@ -33,6 +33,7 @@ export function getTrustedRequestOrigin(request: Request): string | null {
 
 export function isPathAllowed(surface: AppSurface, path: string): boolean {
   if (surface === "legacy") return true;
+  if (path === "/appointment-assistant") return surface === "public";
   if (path.startsWith("/_next/") || /\.(?:svg|png|jpg|webp|ico|woff2?)$/.test(path) || ["/api/health", "/api/ready", "/manifest.webmanifest", "/sw.js", "/offline.html", "/privacy", "/access-denied"].includes(path)) return true;
   if (path.startsWith("/api/google/") || path === "/verify-google") return surface === "public" || surface === "clinic";
   if (path.startsWith("/api/platform/") || path.startsWith("/workspace/platform")) return surface === "manager";

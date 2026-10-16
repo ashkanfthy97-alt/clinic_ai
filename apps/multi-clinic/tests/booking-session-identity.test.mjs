@@ -30,7 +30,7 @@ test("booking retry stays bound to the patient verified in its tab when another 
       const request = f.mutation(url, body, cookie); request.headers.set("idempotency-key", init.headers["idempotency-key"]); return appointments.POST(request);
     };
     const mobileA = "09123456789", mobileB = "09123456780", client = new BookingClient(fetcher);
-    const intent = { clinicId: f.a, branchId: f.branchA, practitionerId, serviceId, start: "2026-10-18T06:00:00Z", consentVersion: "privacy-2026-01" };
+    const intent = { clinicId: f.a, branchId: f.branchA, practitionerId, serviceId, start: "2026-10-18T06:00:00Z", consentVersion: "privacy-2026-01", insurance: {base:"none",supplementary:"none",otherBase:"",otherSupplementary:""} };
     const codeA = await codeFor(mobileA, "booking");
     await assert.rejects(() => client.book(intent, { mobile: mobileA, code: codeA }), /زمان|سهمیه/);
     const patientA = (await f.d.query("SELECT id FROM patient_identities")).rows[0].id;

@@ -45,8 +45,8 @@ test("published clinic with zero practitioners retains contact form and optional
   process.env.PATIENT_SESSION_SECRET = "patient-session-secret-at-least-32-chars";
   try {
     const route = await import("../src/app/api/appointment-requests/route.ts");
-    const response = await route.POST(f.mutation("/api/appointment-requests", { clinicId: f.a, branchId: f.branchA, mobile: "09123456789", preferredTimes: ["صبح"], privacyConsent: true, consentVersion: "privacy-2026-01" }));
-    assert.equal(response.status, 201); assert.equal((await f.d.query("SELECT count(*)::int AS n FROM appointments")).rows[0].n, 0);
+    const response = await route.POST(f.mutation("/api/appointment-requests", { clinicId: f.a, branchId: f.branchA, insurance: {base:"health",supplementary:"none"}, mobile: "09123456789", preferredTimes: ["صبح"], privacyConsent: true, consentVersion: "privacy-2026-01" }));
+    assert.equal(response.status, 201); assert.equal((await f.d.query("SELECT insurance FROM appointment_requests")).rows[0].insurance.base,"health"); assert.equal((await f.d.query("SELECT count(*)::int AS n FROM appointments")).rows[0].n, 0);
     assert.equal((await f.d.query("SELECT service_id FROM appointment_requests")).rows[0].service_id, null);
   } finally { await f.d.close(); }
 });

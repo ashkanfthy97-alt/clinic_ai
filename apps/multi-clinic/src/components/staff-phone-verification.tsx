@@ -1,0 +1,7 @@
+'use client';
+import {useState} from 'react';
+export function StaffPhoneVerification({verified}:{verified:boolean}){
+ const [mobile,setMobile]=useState(''),[code,setCode]=useState(''),[done,setDone]=useState(verified),[pending,setPending]=useState(false),[message,setMessage]=useState('');
+ async function send(action:string){setPending(true);setMessage('');try{const res=await fetch('/api/auth/staff-phone',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,mobile,code})});const data=await res.json();if(!res.ok)throw new Error();if(data.verified){setDone(true);setMessage('شماره همراه تأیید شد.');}else setMessage('کد ارسال شد؛ تا پنج دقیقه معتبر است.');}catch{setMessage('تأیید انجام نشد؛ شماره، کد و فعال بودن سرویس پیامک را بررسی کنید.');}finally{setPending(false);}}
+ return <fieldset><legend>شماره همراه پزشک مسئول</legend>{done?<p role="status">شماره همراه شما تأیید شده است.</p>:<><p>برای ارسال درخواست مطب، مالکیت شماره همراه را با پیامک تأیید کنید.</p><label>شماره همراه<input type="tel" dir="ltr" autoComplete="tel" value={mobile} onChange={e=>setMobile(e.target.value)}/></label><button type="button" className="button secondary" disabled={pending} onClick={()=>send('request')}>دریافت کد پیامک</button><label>کد شش‌رقمی<input value={code} maxLength={6} inputMode="numeric" autoComplete="one-time-code" onChange={e=>setCode(e.target.value)}/></label><button type="button" className="button secondary" disabled={pending} onClick={()=>send('verify')}>تأیید شماره همراه</button></>}<p role="status">{message}</p></fieldset>;
+}

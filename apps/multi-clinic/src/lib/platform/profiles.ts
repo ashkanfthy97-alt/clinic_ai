@@ -1,3 +1,4 @@
+import { parseInsuranceContracts } from "@/lib/insurance";
 import "server-only";
 import { and, eq, inArray, isNull, desc } from "drizzle-orm";
 import { db } from "@/db/client";
@@ -109,6 +110,7 @@ export async function saveClinicProfile(
         languages,
         amenities,
         faq,
+        insuranceContracts: body.insuranceContracts === undefined ? clinic.insuranceContracts : parseInsuranceContracts(body.insuranceContracts),
         profileStatus: "draft",
         verifiedAttributes: [],
         profileReviewReason: null,

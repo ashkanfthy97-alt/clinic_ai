@@ -23,10 +23,10 @@ export async function createPatientSession(patientId: string, connection?: Pick<
 }
 export async function resolvePatientSession(token: string) {
   if (typeof token !== "string" || token.length < 32 || token.length > 128) return null;
-  const [session] = await db.select({ id: patientIdentities.id, phoneLookupHash: patientIdentities.phoneLookupHash })
+  const [session] = await db.select({ id: patientIdentities.id, sessionId:patientSessions.id, phoneLookupHash: patientIdentities.phoneLookupHash })
     .from(patientSessions).innerJoin(patientIdentities, eq(patientIdentities.id, patientSessions.patientId))
     .where(and(eq(patientSessions.tokenHash, hash(token)), gt(patientSessions.expiresAt, new Date()), isNull(patientSessions.revokedAt), isNull(patientIdentities.disabledAt))).limit(1);
-  return session ?? null;
+  return session ? {...session, phoneVerified:Boolean(session.phoneLookupHash),phoneLookupHash:session.phoneLookupHash??""} : null;
 }
 export async function revokePatientSession(token: string) {
   await db.update(patientSessions).set({ revokedAt: new Date() }).where(and(eq(patientSessions.tokenHash, hash(token)), isNull(patientSessions.revokedAt)));

@@ -1,3 +1,4 @@
+import type { InsuranceContracts, PatientInsurance } from "@/lib/insurance";
 import { assistantProviderWindows, assistantProviderOperations } from "./provider-limit-schema";
 export { assistantProviderWindows, assistantProviderOperations } from "./provider-limit-schema";
 import {
@@ -98,6 +99,7 @@ export const clinics = pgTable(
   "clinics",
   {
     id: uuid("id").defaultRandom().primaryKey(),
+    insuranceContracts: jsonb("insurance_contracts").$type<InsuranceContracts>().notNull().default({base:[],supplementary:[],otherBase:"",otherSupplementary:""}),
     slug: text("slug").notNull(),
     name: text("name").notNull(),
     treatmentCategory: text("treatment_category").notNull(),
@@ -188,6 +190,7 @@ export const clinicApplications = pgTable(
   "clinic_applications",
   {
     id: uuid("id").defaultRandom().primaryKey(),
+    insuranceContracts: jsonb("insurance_contracts").$type<InsuranceContracts>().notNull().default({base:[],supplementary:[],otherBase:"",otherSupplementary:""}),
     applicantUserId: uuid("applicant_user_id").references(() => users.id, { onDelete: "restrict" }),
     approvedClinicId: uuid("approved_clinic_id").references(() => clinics.id, { onDelete: "restrict" }),
     clinicName: text("clinic_name").notNull(),
@@ -677,11 +680,12 @@ export const appointmentRequestStatusEnum = pgEnum("appointment_request_status",
 ]);
 export const patientIdentities = pgTable("patient_identities", {
   id: uuid("id").defaultRandom().primaryKey(),
-  phoneCiphertext: text("phone_ciphertext").notNull(),
-  phoneLookupHash: text("phone_lookup_hash").notNull().unique(),
+  // A Google identity can browse its empty workspace before verifying a phone.
+  phoneCiphertext: text("phone_ciphertext"),
+  phoneLookupHash: text("phone_lookup_hash").unique(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   disabledAt: timestamp("disabled_at", { withTimezone: true }),
-});
+},t=>[check("patient_phone_pair_check",sql`(${t.phoneCiphertext} IS NULL) = (${t.phoneLookupHash} IS NULL)`)]);
 export const patientSessions = pgTable("patient_sessions", {
   id: uuid("id").defaultRandom().primaryKey(),
   patientId: uuid("patient_id").notNull().references(() => patientIdentities.id, { onDelete: "cascade" }),
@@ -702,6 +706,7 @@ export const otpChallenges = pgTable("otp_challenges", {
 }, (t) => [index("otp_challenges_phone_purpose_created_idx").on(t.phoneLookupHash, t.purpose, t.createdAt), check("otp_challenges_attempts_check", sql`${t.attempts} BETWEEN 0 AND 5`), check("otp_challenges_purpose_check", sql`${t.purpose} IN ('booking','login','request_status')`)]);
 export const appointments = pgTable("appointments", {
   id: uuid("id").defaultRandom().primaryKey(),
+  insurance: jsonb("insurance").$type<PatientInsurance | null>(),
   clinicId: uuid("clinic_id").notNull(),
   branchId: uuid("branch_id").notNull(),
   practitionerId: uuid("practitioner_id").notNull(),
@@ -733,6 +738,7 @@ export const appointments = pgTable("appointments", {
 ]);
 export const appointmentRequests = pgTable("appointment_requests", {
   id: uuid("id").defaultRandom().primaryKey(),
+  insurance: jsonb("insurance").$type<PatientInsurance | null>(),
   clinicId: uuid("clinic_id").notNull(),
   branchId: uuid("branch_id").notNull(),
   serviceId: uuid("service_id"),
@@ -893,7 +899,16 @@ export const staffVerifiedPhones = pgTable("staff_verified_phones", {
   verifiedAt: timestamp("verified_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const staffPhoneChallenges=pgTable('staff_phone_challenges',{
+ userId:uuid('user_id').primaryKey().references(()=>users.id,{onDelete:'cascade'}),
+ sessionId:uuid('session_id').notNull().references(()=>sessions.id,{onDelete:'cascade'}),
+ phoneLookupHash:text('phone_lookup_hash').notNull(),phoneCiphertext:text('phone_ciphertext').notNull(),
+ codeHash:text('code_hash').notNull(),attempts:integer('attempts').notNull().default(0),
+ expiresAt:timestamp('expires_at',{withTimezone:true}).notNull(),
+},t=>[check('staff_phone_attempts_check',sql`${t.attempts} BETWEEN 0 AND 5`)]);
+
 export const schema = {
+  staffPhoneChallenges,
   googleAccounts,
   googleAttempts,
   googlePending,

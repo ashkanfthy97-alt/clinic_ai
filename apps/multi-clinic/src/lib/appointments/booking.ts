@@ -1,3 +1,4 @@
+import { parsePatientInsurance, type PatientInsurance } from "@/lib/insurance";
 import "server-only";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { and, eq, inArray, isNull, lt, or } from "drizzle-orm";
@@ -21,7 +22,7 @@ export function tehranDate(instant: Date) {
 }
 function referenceCode() { return randomBytes(5).toString("hex").toUpperCase(); }
 function bookingMatches(row: typeof appointments.$inferSelect, input: BookingInput, patient: VerifiedPatient, startsAt: Date) {
-  return row.patientId === patient.id && row.patientLookupHash === patient.phoneLookupHash && row.clinicId === input.clinicId && row.branchId === input.branchId && row.practitionerId === input.practitionerId && row.serviceId === input.serviceId && row.startsAt.getTime() === startsAt.getTime();
+  return row.patientId === patient.id && row.patientLookupHash === patient.phoneLookupHash && row.clinicId === input.clinicId && row.branchId === input.branchId && row.practitionerId === input.practitionerId && row.serviceId === input.serviceId && row.startsAt.getTime() === startsAt.getTime() && JSON.stringify(row.insurance ? parsePatientInsurance(row.insurance) : null) === JSON.stringify(input.insurance ? parsePatientInsurance(input.insurance) : null);
 }
 function dbConstraint(error: unknown) {
   let current = error as { code?: string; cause?: unknown };
@@ -32,7 +33,7 @@ function dbConstraint(error: unknown) {
   return false;
 }
 
-type BookingInput = { clinicId: string; branchId: string; practitionerId: string; serviceId: string; start: string };
+type BookingInput = { clinicId: string; branchId: string; practitionerId: string; serviceId: string; start: string; insurance?: PatientInsurance };
 type BookingOptions = { now?: Date; consentVersion: string };
 type BookingTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -81,7 +82,7 @@ export async function createOnlineBookingInTransaction(tx: BookingTx, input: Boo
       const overlaps = await tx.select({ startsAt: appointments.startsAt, endsAt: appointments.endsAt, buffer: services.bufferMinutes }).from(appointments).innerJoin(services, and(eq(services.id, appointments.serviceId), eq(services.clinicId, appointments.clinicId))).where(and(eq(appointments.clinicId, input.clinicId), eq(appointments.practitionerId, input.practitionerId), lt(appointments.startsAt, new Date(candidate.end.getTime() + service.bufferMinutes * 60_000)), inArray(appointments.status, ["pending_confirmation", "confirmed", "arrived"])));
       if (overlaps.some((row) => row.startsAt.getTime() < candidate.end.getTime() + service.bufferMinutes * 60_000 && row.endsAt.getTime() + row.buffer * 60_000 > candidate.start.getTime())) throw new BookingError("این زمان دیگر در دسترس نیست.");
       const status = service.confirmationMode === "immediate" ? "confirmed" : "pending_confirmation";
-      const [created] = await tx.insert(appointments).values({ clinicId: input.clinicId, branchId: input.branchId, practitionerId: input.practitionerId, serviceId: input.serviceId, patientId: patient.id, patientLookupHash: patient.phoneLookupHash, tehranDate: localDate, startsAt: candidate.start, endsAt: candidate.end, timeZone: branch.clinic_branches.timeZone, status, idempotencyHash: idem, bookingPolicySnapshot: service.bookingPolicy, cancellationPolicySnapshot: service.cancellationPolicy, patientCancellationHours: service.patientCancellationHours, consentVersion: options.consentVersion, referenceCode: referenceCode() }).returning();
+      const [created] = await tx.insert(appointments).values({ clinicId: input.clinicId, branchId: input.branchId, practitionerId: input.practitionerId, serviceId: input.serviceId, patientId: patient.id, patientLookupHash: patient.phoneLookupHash, tehranDate: localDate, startsAt: candidate.start, endsAt: candidate.end, timeZone: branch.clinic_branches.timeZone, status, idempotencyHash: idem, bookingPolicySnapshot: service.bookingPolicy, cancellationPolicySnapshot: service.cancellationPolicy, patientCancellationHours: service.patientCancellationHours, insurance: input.insurance ? parsePatientInsurance(input.insurance) : null, consentVersion: options.consentVersion, referenceCode: referenceCode() }).returning();
       await tx.insert(appointmentStatusHistory).values({ appointmentId: created.id, fromStatus: null, toStatus: status, actorPatientId: patient.id });
       return created;
 }
@@ -109,7 +110,7 @@ export async function acceptAppointmentProposal(requestId: string, patient: Veri
       const [proposal] = await tx.select().from(appointmentRequests).where(and(eq(appointmentRequests.id, requestId), eq(appointmentRequests.patientId, patient.id))).limit(1).for("update");
       const fingerprint = proposal && appointmentProposalFingerprint(proposal);
       if (!proposal || !fingerprint || fingerprint !== expectedFingerprint || !proposal.serviceId || !proposal.proposedPractitionerId || !proposal.proposedStartsAt) throw new BookingError("زمان پیشنهادی تغییر کرده یا دیگر قابل پذیرش نیست.");
-      const appointment = await createOnlineBookingInTransaction(tx, { clinicId: proposal.clinicId, branchId: proposal.branchId, practitionerId: proposal.proposedPractitionerId, serviceId: proposal.serviceId, start: proposal.proposedStartsAt.toISOString() }, patient, `request-${proposal.id}`, { consentVersion: proposal.consentVersion });
+      const appointment = await createOnlineBookingInTransaction(tx, { clinicId: proposal.clinicId, branchId: proposal.branchId, practitionerId: proposal.proposedPractitionerId, serviceId: proposal.serviceId, start: proposal.proposedStartsAt.toISOString(), insurance: proposal.insurance ?? undefined }, patient, `request-${proposal.id}`, { consentVersion: proposal.consentVersion });
       const [converted] = await tx.update(appointmentRequests).set({ status: "converted" }).where(and(eq(appointmentRequests.id, proposal.id), eq(appointmentRequests.patientId, patient.id), eq(appointmentRequests.status, "slot_proposed"), eq(appointmentRequests.serviceId, proposal.serviceId), eq(appointmentRequests.proposedPractitionerId, proposal.proposedPractitionerId), eq(appointmentRequests.proposedStartsAt, proposal.proposedStartsAt))).returning({ id: appointmentRequests.id });
       if (!converted) throw new BookingError("زمان پیشنهادی تغییر کرده یا دیگر قابل پذیرش نیست.");
       return appointment;
@@ -135,7 +136,7 @@ export async function cancelPatientBooking(appointmentId: string, patient: Verif
   } catch (error) { if (error instanceof BookingError) throw error; throw error; }
 }
 
-export async function createAppointmentRequest(input: { clinicId: string; branchId: string; serviceId?: string; mobile: unknown; preferredTimes: unknown; contactMethod?: unknown; privacyConsent: boolean; consentVersion: string }) {
+export async function createAppointmentRequest(input: { clinicId: string; branchId: string; serviceId?: string; mobile: unknown; preferredTimes: unknown; contactMethod?: unknown; privacyConsent: boolean; consentVersion: string; insurance?: PatientInsurance }) {
   const mobile = normalizeIranianMobile(input.mobile), preferred = input.preferredTimes;
   if (!mobile || input.privacyConsent !== true || !Array.isArray(preferred) || preferred.length < 1 || preferred.length > 3 || !preferred.every((x) => typeof x === "string" && x.trim().length >= 3 && x.trim().length <= 120) || !/^[0-9a-f-]{36}$/i.test(input.clinicId) || !/^[0-9a-f-]{36}$/i.test(input.branchId) || (input.serviceId && !/^[0-9a-f-]{36}$/i.test(input.serviceId)) || !/^[a-zA-Z0-9._-]{3,64}$/.test(input.consentVersion)) throw new BookingError("اطلاعات درخواست کامل نیست.");
   const lookup = patientPhoneLookupHash(mobile);
@@ -152,6 +153,6 @@ export async function createAppointmentRequest(input: { clinicId: string; branch
     const [service] = await db.select({ id: services.id }).from(services).where(and(eq(services.id, input.serviceId), eq(services.clinicId, input.clinicId), eq(services.status, "published"))).limit(1);
     if (!service) throw new BookingError("خدمت در دسترس نیست.");
   }
-  const [result] = await db.insert(appointmentRequests).values({ clinicId: input.clinicId, branchId: input.branchId, serviceId: input.serviceId ?? null, patientId: identity.id, phoneCiphertext: encryptPatientPhone(mobile), phoneLookupHash: lookup, preferredTimes: preferred.map((x) => String(x).trim()), contactMethod: input.contactMethod === "sms" ? "sms" : "phone", privacyConsent: true, consentVersion: input.consentVersion }).returning({ id: appointmentRequests.id, status: appointmentRequests.status, createdAt: appointmentRequests.createdAt });
+  const [result] = await db.insert(appointmentRequests).values({ clinicId: input.clinicId, branchId: input.branchId, serviceId: input.serviceId ?? null, patientId: identity.id, phoneCiphertext: encryptPatientPhone(mobile), phoneLookupHash: lookup, insurance: input.insurance ? parsePatientInsurance(input.insurance) : null, preferredTimes: preferred.map((x) => String(x).trim()), contactMethod: input.contactMethod === "sms" ? "sms" : "phone", privacyConsent: true, consentVersion: input.consentVersion }).returning({ id: appointmentRequests.id, status: appointmentRequests.status, createdAt: appointmentRequests.createdAt });
   return { ...result, confirmed: false };
 }

@@ -34,6 +34,7 @@ export default async function MediaPage({
         <ClinicProfileEditor
           clinicId={clinicId}
           profile={{
+            insuranceContracts: profile.insuranceContracts,
             name: profile.name,
             description: profile.description,
             publicPhone: profile.publicPhone,

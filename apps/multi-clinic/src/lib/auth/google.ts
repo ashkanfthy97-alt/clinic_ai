@@ -42,6 +42,7 @@ export async function requestGooglePhone(token:string,origin:string,rawMobile:un
  return {ok:true, ...(process.env.NODE_ENV!=='production'&&process.env.PATIENT_OTP_PROVIDER==='mock'?{developmentCode:code}:{})};
 }
 export async function finishGoogle(token:string,origin:string,body:Record<string,unknown>) {
+ if(body.action==='login')return completeGoogleLogin(token,origin,body);
  if(body.consentAccepted!=='yes'||typeof body.code!=='string'||!/^\d{6}$/.test(body.code))throw new Error('Invalid verification');
  const mobile=normalizeIranianMobile(body.mobile);if(!mobile)throw new Error('Invalid verification');
  const lookup=patientPhoneLookupHash(mobile);
@@ -83,4 +84,48 @@ export async function finishGoogle(token:string,origin:string,body:Record<string
  });
  if(!result)throw new Error('Invalid verification');
  return result;
+}
+
+// Authentication proves Google ownership. Phone proof is collected only when a
+// patient books or a doctor submits their clinic application.
+export async function completeGoogleLogin(token:string,origin:string,body:Record<string,unknown>) {
+ if(body.consentAccepted!=='yes'||!/^[A-Za-z0-9_-]{43}$/.test(token))throw new Error('Consent required');
+ return db.transaction(async tx=>{
+  const [pending]=await tx.select().from(googlePending).where(and(eq(googlePending.tokenHash,googleHash(token)),eq(googlePending.origin,origin),isNull(googlePending.consumedAt),gt(googlePending.expiresAt,new Date()))).for('update').limit(1);
+  if(!pending)throw new Error('Identity expired');
+  // Serialize callbacks for the same Google subject, including first sign-in.
+  await tx.execute((await import('drizzle-orm')).sql`select pg_advisory_xact_lock(hashtext(${pending.subject}))`);
+  const [account]=await tx.select().from(googleAccounts).where(eq(googleAccounts.subject,pending.subject)).for('update').limit(1);
+  let userId:string|null=null,patientId:string|null=null;
+  if(pending.role==='patient'){
+   patientId=account?.patientId??null;
+   if(patientId){
+    const [patient]=await tx.select().from(patientIdentities).where(eq(patientIdentities.id,patientId)).for('no key update').limit(1);
+    if(!patient||patient.disabledAt)throw new Error('Identity unavailable');
+   }else{
+    const [patient]=await tx.insert(patientIdentities).values({}).returning({id:patientIdentities.id});patientId=patient.id;
+   }
+  }else{
+   userId=account?.userId??pending.linkUserId;
+   if(pending.linkUserId&&userId!==pending.linkUserId)throw new Error('Identity mismatch');
+   if(userId){
+    const [user]=await tx.select().from(users).where(eq(users.id,userId)).for('no key update').limit(1);
+    if(!user||user.disabledAt||user.platformRole!=='member'||(pending.role==='doctor'&&user.accountKind!=='doctor'))throw new Error('Identity unavailable');
+    if(pending.linkUserId){
+     const [session]=await tx.select().from(sessions).where(and(eq(sessions.id,pending.linkSessionId!),eq(sessions.userId,userId),isNull(sessions.revokedAt),gt(sessions.expiresAt,new Date()))).for('no key update').limit(1);
+     if(!session||user.email!==pending.email)throw new Error('Link requires active account');
+    }
+   }else{
+    const [existing]=await tx.select({id:users.id}).from(users).where(eq(users.email,pending.email)).limit(1);
+    if(existing)throw new Error('Existing account requires explicit linking');
+    const [user]=await tx.insert(users).values({email:pending.email,displayName:pending.displayName,platformRole:'member',accountKind:pending.role==='doctor'?'doctor':'staff'}).returning({id:users.id});userId=user.id;
+   }
+  }
+  if(!account)await tx.insert(googleAccounts).values({subject:pending.subject,userId,patientId});
+  else await tx.update(googleAccounts).set({...(userId?{userId}:{}),...(patientId?{patientId}:{})}).where(eq(googleAccounts.subject,pending.subject));
+  await tx.update(googlePending).set({consumedAt:new Date(),codeHash:null,phoneCiphertext:null}).where(eq(googlePending.id,pending.id));
+  await tx.insert(auditEvents).values({actorUserId:userId,action:'auth.google.signed_in',targetType:patientId?'patient':'user',targetId:patientId??userId});
+  const session=patientId?await createPatientSession(patientId,tx):await createSession(userId!,false,tx);
+  return {kind:patientId?'patient' as const:'staff' as const,...session,redirect:patientId?'/patient':'/workspace'};
+ });
 }

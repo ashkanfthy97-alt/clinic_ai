@@ -1,8 +1,9 @@
-export type PatientAppointment = { id: string; clinicId: string; referenceCode: string; startsAt: string; endsAt: string; status: string; canCancel: boolean; clinicName: string; branchName: string; practitionerName: string; serviceName: string; timeZone: string };
-export type PatientRequest = { id: string; status: string; preferredTimes: string[]; createdAt: string; clinicName: string; branchName: string; proposedStartsAt: string | null; proposedPractitionerId: string | null; serviceId: string | null; proposalFingerprint: string | null };
+import type { PatientInsurance } from "@/lib/insurance";
+export type PatientAppointment = { insurance?: PatientInsurance | null; id: string; clinicId: string; referenceCode: string; startsAt: string; endsAt: string; status: string; canCancel: boolean; clinicName: string; branchName: string; practitionerName: string; serviceName: string; timeZone: string };
+export type PatientRequest = { insurance?: PatientInsurance | null; id: string; status: string; preferredTimes: string[]; createdAt: string; clinicName: string; branchName: string; proposedStartsAt: string | null; proposedPractitionerId: string | null; serviceId: string | null; proposalFingerprint: string | null };
 export type PatientNote = { id: string; specialty: string; revisions: Array<{ revision: number; body: string; createdAt: string }> };
 export type PatientCursors = { appointmentsCursor: string | null; requestsCursor: string | null };
-export type PatientWorkspaceSnapshot = PatientCursors & { authorized: boolean; appointments: PatientAppointment[]; requests: PatientRequest[]; records: PatientNote[]; nextAppointmentsCursor: string | null; nextRequestsCursor: string | null };
+export type PatientWorkspaceSnapshot = PatientCursors & { authorized: boolean; phoneVerified?: boolean; appointments: PatientAppointment[]; requests: PatientRequest[]; records: PatientNote[]; nextAppointmentsCursor: string | null; nextRequestsCursor: string | null };
 export function emptyPatientWorkspace(): PatientWorkspaceSnapshot { return { authorized: false, appointments: [], requests: [], records: [], appointmentsCursor: null, requestsCursor: null, nextAppointmentsCursor: null, nextRequestsCursor: null }; }
 type Fetcher = (input: string, init?: RequestInit) => Promise<Response>;
 export class PatientWorkspaceClient {
@@ -28,7 +29,7 @@ export class PatientWorkspaceClient {
       return (await result.json()).notes as PatientNote[];
     }))).flat();
     if (revision !== this.revision) return false;
-    this.snapshot = { authorized: true, appointments: data.appointments, requests: data.requests, records, ...cursors, nextAppointmentsCursor: data.pagination.appointments.nextCursor, nextRequestsCursor: data.pagination.requests.nextCursor };
+    this.snapshot = { authorized: true, phoneVerified: data.phoneVerified ?? true, appointments: data.appointments, requests: data.requests, records, ...cursors, nextAppointmentsCursor: data.pagination.appointments.nextCursor, nextRequestsCursor: data.pagination.requests.nextCursor };
     this.changed(this.snapshot); return true;
   }
   async requestCode(mobile: string) {

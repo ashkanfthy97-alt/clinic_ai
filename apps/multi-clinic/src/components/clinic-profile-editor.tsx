@@ -1,8 +1,11 @@
 "use client";
 import { useId, useState, type FormEvent } from "react";
+import { InsuranceContractsFields } from "./insurance-fields";
+import type { InsuranceContracts } from "@/lib/insurance";
 import { useRouter } from "next/navigation";
 type Faq = { question: string; answer: string };
 type Profile = {
+  insuranceContracts?: InsuranceContracts;
   name: string;
   description: string | null;
   publicPhone: string | null;
@@ -92,6 +95,7 @@ export function ClinicProfileEditor({
     for (const field of fields)
       values[field.name] = String(data.get(field.name) ?? "");
     values.faq = JSON.stringify(faq);
+    values.insuranceContracts = String(data.get("insuranceContracts") ?? "");
     setPending(true);
     setMessage("");
     try {
@@ -132,6 +136,7 @@ export function ClinicProfileEditor({
       </p>
       <form className="api-form" onSubmit={submit} aria-busy={pending}>
         <fieldset disabled={pending || profile.profileStatus === "suspended"}>
+<InsuranceContractsFields value={profile.insuranceContracts}/>
           {fields.map((field) => (
             <div className="form-field" key={field.name}>
               <label htmlFor={`${id}-${field.name}`}>

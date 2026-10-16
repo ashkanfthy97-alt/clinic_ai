@@ -127,6 +127,27 @@
       "when": 1792066921834,
       "tag": "0017_google_identity_phone_verification",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1792200000000,
+      "tag": "0018_insurance_contracts",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1792200001000,
+      "tag": "0019_deferred_patient_phone",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1792200002000,
+      "tag": "0020_staff_phone_verification",
+      "breakpoints": true
     }
   ]
 }

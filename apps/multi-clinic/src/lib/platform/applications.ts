@@ -1,3 +1,4 @@
+import { parseInsuranceContracts } from "@/lib/insurance";
 import "server-only";
 import { asc, eq, and, gt, isNull } from "drizzle-orm";
 import { db } from "@/db/client";
@@ -37,6 +38,7 @@ export async function listPendingApplications() {
       requestedSlug: clinicApplications.requestedSlug,
       publicAddress: clinicApplications.publicAddress,
       description: clinicApplications.description,
+      insuranceContracts: clinicApplications.insuranceContracts,
       createdAt: clinicApplications.createdAt,
     })
     .from(clinicApplications)
@@ -99,6 +101,7 @@ export function validateApplication(body: Record<string, unknown>) {
     requestedSlug,
     publicAddress,
     description,
+    insuranceContracts: parseInsuranceContracts(body.insuranceContracts),
     consentVersion: CONSENT_VERSION,
   };
 }
@@ -226,6 +229,7 @@ export async function reviewClinicApplication(
           legalName: app.legalName,
           treatmentCategory: app.treatmentCategory,
           description: app.description,
+          insuranceContracts: app.insuranceContracts,
           publicAddress: app.publicAddress,
           status: app.applicantUserId ? "active" : "pending_setup",
           profileStatus: "draft",

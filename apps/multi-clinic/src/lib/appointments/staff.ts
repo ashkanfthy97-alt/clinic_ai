@@ -25,14 +25,14 @@ export async function listStaffDayAppointments(scope: AuthorizedClinicScope, dat
   // Validate dates even for clinics with no configured branches.
   if (!wallTimeToUtc(date, 0, "Asia/Tehran")) throw new AppointmentInputError();
   if (!windows.length) return { appointments: [], branches };
-  const rows = await db.select({ id: appointments.id, referenceCode: appointments.referenceCode, startsAt: appointments.startsAt, endsAt: appointments.endsAt, status: appointments.status, timeZone: appointments.timeZone, branchName: clinicBranches.name, practitionerName: clinicPractitioners.displayName, serviceName: services.name, phoneCiphertext: patientIdentities.phoneCiphertext })
+  const rows = await db.select({ id: appointments.id, insurance: appointments.insurance, referenceCode: appointments.referenceCode, startsAt: appointments.startsAt, endsAt: appointments.endsAt, status: appointments.status, timeZone: appointments.timeZone, branchName: clinicBranches.name, practitionerName: clinicPractitioners.displayName, serviceName: services.name, phoneCiphertext: patientIdentities.phoneCiphertext })
     .from(appointments).innerJoin(clinicBranches, and(eq(clinicBranches.id, appointments.branchId), eq(clinicBranches.clinicId, scope.clinicId)))
     .innerJoin(clinicPractitioners, and(eq(clinicPractitioners.id, appointments.practitionerId), eq(clinicPractitioners.clinicId, scope.clinicId)))
     .innerJoin(services, and(eq(services.id, appointments.serviceId), eq(services.clinicId, scope.clinicId)))
     .innerJoin(patientIdentities, eq(patientIdentities.id, appointments.patientId))
     .where(and(eq(appointments.clinicId, scope.clinicId), or(...windows), scope.role === "doctor" ? eq(clinicPractitioners.userId, scope.userId) : undefined))
     .orderBy(asc(appointments.startsAt), asc(appointments.id));
-  return { appointments: rows.map(({ phoneCiphertext, ...row }) => ({ ...row, phone: decryptPatientPhone(phoneCiphertext), actions: allowedStaffAppointmentActions(row.status, scope.role) })), branches };
+  return { appointments: rows.map(({ phoneCiphertext, ...row }) => ({ ...row, phone: phoneCiphertext?decryptPatientPhone(phoneCiphertext):"", actions: allowedStaffAppointmentActions(row.status, scope.role) })), branches };
 }
 
 export async function transitionStaffAppointment(scope: AuthorizedClinicScope, input: { appointmentId: string; status: string; expectedStatus: string; reason?: unknown }) {

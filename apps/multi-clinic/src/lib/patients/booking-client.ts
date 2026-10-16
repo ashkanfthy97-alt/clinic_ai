@@ -1,5 +1,6 @@
+import type { PatientInsurance } from "@/lib/insurance";
 import { normalizeIranianMobile } from "./phone-format";
-export type BookingIntent = { clinicId: string; branchId: string; practitionerId: string; serviceId: string; start: string; consentVersion: string };
+export type BookingIntent = { clinicId: string; branchId: string; practitionerId: string; serviceId: string; start: string; insurance?: PatientInsurance; consentVersion: string };
 type Fetcher = (input: string, init: RequestInit) => Promise<Response>;
 function newKey() { return Array.from(crypto.getRandomValues(new Uint8Array(20)), (value) => value.toString(16).padStart(2, "0")).join(""); }
 
@@ -17,6 +18,14 @@ export class BookingClient {
     if (mobile !== this.mobile) { this.mobile = mobile; this.verifiedMobile = null; this.verifiedPatientId = null; this.intent = ""; this.key = ""; }
   }
   isVerified(raw: string) { const mobile = normalizeIranianMobile(raw); return Boolean(mobile && mobile === this.verifiedMobile && this.verifiedPatientId); }
+  async restoreSession():Promise<string|null> {
+    const response=await this.fetcher('/api/patient/session',{method:'GET',cache:'no-store'});
+    if(!response.ok)return null;
+    const {patient}=await response.json();
+    const mobile=normalizeIranianMobile(patient?.mobile);
+    if(!patient?.phoneVerified||!mobile||typeof patient.id!=='string')return null;
+    this.changeMobile(mobile);this.verifiedMobile=mobile;this.verifiedPatientId=patient.id;return mobile;
+  }
   async requestCode(raw: string) {
     this.changeMobile(raw);
     const response = await this.fetcher("/api/patient/otp/request", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mobile: raw, purpose: "booking" }), cache: "no-store" });
@@ -27,7 +36,7 @@ export class BookingClient {
     this.changeMobile(identity.mobile);
     if (!this.mobile) throw new Error("شماره همراه معتبر وارد کنید.");
     const mobile = this.mobile;
-    const canonical = JSON.stringify([this.mobile, input.clinicId, input.branchId, input.practitionerId, input.serviceId, input.start, input.consentVersion]);
+    const canonical = JSON.stringify([this.mobile, input.clinicId, input.branchId, input.practitionerId, input.serviceId, input.start, input.consentVersion, input.insurance ?? null]);
     if (canonical !== this.intent) { this.intent = canonical; this.key = this.createKey(); }
     const key = this.key;
     if (!this.isVerified(identity.mobile)) {

@@ -20,7 +20,7 @@ export async function POST(request: Request) {
   if(!email) return invalid("EMAIL_INVALID");
   if(!displayName) return invalid("NAME_REQUIRED");
   if(!password || password.length<12) return invalid("PASSWORD_INVALID");
-  if(!license || !/^[0-9]{3,12}$/.test(license)) return invalid("LICENSE_INVALID");
+  if(body.medicalLicenseNumber!==undefined&&(!license || !/^[0-9]{3,12}$/.test(license))) return invalid("LICENSE_INVALID");
   if(body.consentAccepted!=="yes") return invalid("CONSENT_REQUIRED");
   try {
     if (!(await consumeAuthRateLimit({ scope: "doctor_register_global", identifier: "doctor_registration", maximum: 40, windowMs: 900000 })) || !(await canAttemptRateLimitedRequest(request, { scope: "doctor_register_ip", maximum: 10 })) || !(await consumeAuthRateLimit({ scope: "doctor_register_email", identifier: email, maximum: 3, windowMs: 900000 }))) return genericFailure(429);

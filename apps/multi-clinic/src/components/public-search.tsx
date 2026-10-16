@@ -17,7 +17,7 @@ function subscribeStandalone(notify: () => void) {
 
 type InstallEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
 
-export function PublicSearchForm({ query = "" }: { query?: string }) {
+export function PublicSearchForm({ query = "", baseInsurance="", supplementaryInsurance="" }: { query?: string; baseInsurance?:string; supplementaryInsurance?:string }) {
   const offline = useOffline();
   const [submitting, setSubmitting] = useState(false);
   useEffect(() => {
@@ -29,6 +29,7 @@ export function PublicSearchForm({ query = "" }: { query?: string }) {
     if (!navigator.onLine) { event.preventDefault(); return; }
     setSubmitting(true);
   }}>
+    <input type="hidden" name="baseInsurance" value={baseInsurance}/><input type="hidden" name="supplementaryInsurance" value={supplementaryInsurance}/>
     <label htmlFor="public-search">نام کلینیک یا ساختمان پزشکان</label>
     <div className="search-controls"><input id="public-search" name="q" type="search" maxLength={120} defaultValue={query} placeholder="مثلاً کلینیک یاس یا ساختمان بهار" disabled={offline} aria-describedby="search-status" /><button className="button" type="submit" disabled={offline || submitting}>{submitting ? "در حال جست‌وجو…" : "جست‌وجو"}</button></div>
     <p id="search-status" role="status">{offline ? "آفلاین هستید؛ جست‌وجو و رزرو تا اتصال دوباره در دسترس نیست." : "اطلاعات عمومی کلینیک‌ها و شعبه‌های منتشرشده"}</p>

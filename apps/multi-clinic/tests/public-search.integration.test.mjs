@@ -54,9 +54,9 @@ test("public-search: published branches of active clinics only; shared building 
     await database.exec(
       "INSERT INTO clinic_branches (clinic_id,name,building_name,city,address,is_published) VALUES ('00000000-0000-0000-0000-000000000001','خصوصی','ساختمان مخفی','تهران','نشانی مخفی',false)",
     );
-    const search = async (term, limit) => {
+    const search = async (term, limit, filters) => {
       const query = new PgDialect().sqlToQuery(
-        production.buildPublicClinicSearchSql(term, limit),
+        production.buildPublicClinicSearchSql(term, limit, filters),
       );
       return (await database.query(query.sql, query.params)).rows;
     };
@@ -72,6 +72,13 @@ test("public-search: published branches of active clinics only; shared building 
     assert.equal((await search("_")).length, 0);
     assert.equal((await search("ی".repeat(121))).length, 0);
     assert.equal((await search("", 1)).length, 1);
+    await database.query("UPDATE clinics SET insurance_contracts=$1::jsonb WHERE slug='clinic-1'",[JSON.stringify({base:["health"],supplementary:["supp-0"],otherBase:"",otherSupplementary:""})]);
+    assert.deepEqual((await search("",1,{baseInsurance:"health"})).map(row=>row.slug),["clinic-1"],"insurance filtering occurs before LIMIT");
+    assert.deepEqual((await search("",100,{baseInsurance:"health",supplementaryInsurance:"supp-0"})).map(row=>row.slug),["clinic-1"]);
+    assert.equal((await search("",100,{baseInsurance:"health",supplementaryInsurance:"supp-1"})).length,0);
+    assert.equal((await search("",100,{baseInsurance:"bogus"})).length,0);
+    assert.equal((await search("",100,{baseInsurance:["health"]})).length,0);
+    assert.equal((await search("",100,{supplementaryInsurance:"' OR 1=1 --"})).length,0);
     await database.exec(
       "INSERT INTO clinics (slug,name,treatment_category,status,profile_status) VALUES ('draft','Draft','General','active','draft')",
     );

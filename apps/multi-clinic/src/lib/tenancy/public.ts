@@ -1,3 +1,4 @@
+import { validInsuranceSearchFilters, type InsuranceSearchFilters, type InsuranceContracts } from "@/lib/insurance";
 import "server-only";
 import { and, asc, eq, sql, type SQLWrapper } from "drizzle-orm";
 import { db } from "@/db/client";
@@ -7,6 +8,7 @@ import { normalizePublicSearchQuery } from "./search";
 
 const publicFields = {
   id: clinics.id,
+  insuranceContracts: clinics.insuranceContracts,
   languages: clinics.languages,
   amenities: clinics.amenities,
   faq: clinics.faq,
@@ -53,6 +55,7 @@ export async function getPublicBookingCatalog(clinicId: string) {
 }
 
 export type PublicClinicSearchResult = {
+  insuranceContracts: InsuranceContracts;
   slug: string;
   name: string;
   treatmentCategory: string;
@@ -69,18 +72,21 @@ function normalizedPublicText(column: SQLWrapper) {
   return sql`trim(regexp_replace(translate(${column}, 'يك', 'یک'), '[[:space:]‌]+', ' ', 'g'))`;
 }
 
-export function buildPublicClinicSearchSql(query: string, limit = 100) {
+export function buildPublicClinicSearchSql(query: string, limit = 100, insuranceFilters: InsuranceSearchFilters = {}) {
   const normalized = normalizePublicSearchQuery(query);
   const boundedLimit = Number.isFinite(limit)
     ? Math.max(1, Math.min(100, Math.floor(limit)))
     : 100;
   const pattern = `%${(normalized ?? "").replace(/[\\%_]/g, "\\$&")}%`;
-  return sql`SELECT ${clinics.slug} AS "slug", ${clinics.name} AS "name",
+  return sql`SELECT ${clinics.insuranceContracts} AS "insuranceContracts", ${clinics.slug} AS "slug", ${clinics.name} AS "name",
     ${clinics.treatmentCategory} AS "treatmentCategory", ${clinicBranches.id} AS "branchId",
     ${clinicBranches.name} AS "branchName", ${clinicBranches.buildingName} AS "buildingName",
     ${clinicBranches.city} AS "city", ${clinicBranches.address} AS "address", ${clinicBranches.timeZone} AS "timeZone"
     FROM ${clinics} INNER JOIN ${clinicBranches} ON ${clinicBranches.clinicId} = ${clinics.id}
     WHERE ${clinics.status} = ${"active"} AND ${clinics.profileStatus} = ${"published"} AND ${clinicBranches.isPublished} = ${true}
+      AND ${validInsuranceSearchFilters(insuranceFilters)}
+      AND ${insuranceFilters.baseInsurance ? sql`${clinics.insuranceContracts}->'base' @> ${JSON.stringify([insuranceFilters.baseInsurance])}::jsonb` : sql`true`}
+      AND ${insuranceFilters.supplementaryInsurance ? sql`${clinics.insuranceContracts}->'supplementary' @> ${JSON.stringify([insuranceFilters.supplementaryInsurance])}::jsonb` : sql`true`}
       AND ${normalized !== null} AND (
         ${normalizedPublicText(clinics.name)} ILIKE ${pattern}
         OR ${normalizedPublicText(clinicBranches.name)} ILIKE ${pattern}
@@ -92,7 +98,8 @@ export function buildPublicClinicSearchSql(query: string, limit = 100) {
 export async function listPublicClinicSearchResults(
   query: string,
   limit?: number,
+  insuranceFilters: InsuranceSearchFilters = {},
 ): Promise<PublicClinicSearchResult[]> {
-  const result = await db.execute(buildPublicClinicSearchSql(query, limit));
+  const result = await db.execute(buildPublicClinicSearchSql(query, limit, insuranceFilters));
   return result.rows as PublicClinicSearchResult[];
 }

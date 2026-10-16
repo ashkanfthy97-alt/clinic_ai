@@ -8,6 +8,7 @@ test("applications remain pending and use private correction capability", async 
     assert.equal(typeof m.submitClinicApplication, "function");
     const input = {
       clinicName: "Clinic",
+      insuranceContracts: {base:["health"],supplementary:["supp-0"],otherBase:"",otherSupplementary:""},
       legalName: "Legal",
       treatmentCategory: "General",
       contactName: "Owner",
@@ -26,6 +27,7 @@ test("applications remain pending and use private correction capability", async 
       "pending",
     );
     assert.equal((await d.query("SELECT * FROM users")).rows.length, 0);
+    assert.deepEqual((await d.query("SELECT insurance_contracts FROM clinic_applications")).rows[0].insurance_contracts.base,["health"]);
     assert.equal(
       JSON.stringify(
         (await d.query("SELECT * FROM clinic_applications")).rows,

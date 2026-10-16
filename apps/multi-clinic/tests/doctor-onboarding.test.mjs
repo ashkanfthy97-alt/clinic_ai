@@ -18,7 +18,9 @@ test("doctor signup binds reviewed application to doctor, without invitations or
  const route=await import("../src/app/api/doctor/clinic-application/route.ts");
  const input={clinicName:"Blue",legalName:"Legal",treatmentCategory:"دندان‌پزشکی",contactPhone:"09121234567",publicAddress:"Tehran",consentVersion:"2026-10-12",consentAccepted:"yes",contactEmail:"attacker@test.local"};
  const anonymous=mutation("/api/doctor/clinic-application",input);assert.equal((await withRequest(anonymous,()=>route.POST(anonymous))).status,403);
- const request=mutation("/api/doctor/clinic-application",input,cookie);assert.equal((await withRequest(request,()=>route.POST(request))).status,202);
+ const request=mutation("/api/doctor/clinic-application",input,cookie);
+ const unverified=mutation("/api/doctor/clinic-application",input,cookie);assert.equal((await withRequest(unverified,()=>route.POST(unverified))).status,400);
+ await d.query("INSERT INTO staff_verified_phones(user_id,phone_lookup_hash,phone_ciphertext) VALUES($1,'verified-doctor','ciphertext')",[doctor.id]);assert.equal((await withRequest(request,()=>route.POST(request))).status,202);
  const [application]=(await d.query("SELECT * FROM clinic_applications")).rows;assert.equal(application.applicant_user_id,doctor.id);assert.equal(application.contact_email,credentials.email);
  const edit=mutation("/api/doctor/clinic-application",{...input,clinicName:"Edited"},cookie);assert.equal((await withRequest(edit,()=>route.POST(edit))).status,202);assert.equal((await d.query("SELECT * FROM clinic_applications")).rows.length,1);
  const mediaRoute=await import("../src/app/api/doctor/clinic-application/media/route.ts");

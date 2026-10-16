@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, type FormEvent } from "react";
+import { useId, useState, type ReactNode, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { PasswordInput } from "./password-input";
 import {registrationMessages} from "@/lib/auth/registration-messages";
@@ -40,6 +40,8 @@ export function ApiForm({
   fixedValues = {},
   refresh = false,
   onSuccess,
+  children,
+  extraFieldNames = [],
 }: {
   endpoint: string;
   fields?: FormField[];
@@ -49,6 +51,8 @@ export function ApiForm({
   fixedValues?: Record<string, string>;
   refresh?: boolean;
   onSuccess?: () => void | Promise<void>;
+  children?: ReactNode;
+  extraFieldNames?: string[];
 }) {
   const router = useRouter();
   const id = useId();
@@ -76,6 +80,7 @@ export function ApiForm({
       )
         payload[field.name] = value;
     }
+    for (const name of extraFieldNames) { const value=data.get(name); if(typeof value === "string") payload[name]=value; }
     setPending(true);
     setMessage("");
     setToken(null);
@@ -222,6 +227,7 @@ export function ApiForm({
           )}
         </div>
       ))}
+      {children}
       <button className="button" type="submit" disabled={pending || completed}>
         {pending ? "در حال انجام…" : submitLabel}
       </button>
