@@ -1,4 +1,8 @@
 /* Separate authentication pages share presentation, never forms. */
+.login-mfa-step{padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--tint);display:grid;gap:10px}
+.login-mfa-step p{font-size:12px;line-height:1.9;color:var(--muted)}
+.reference-register-banner .banner-art{display:block;min-width:0}
+@media(max-width:800px){.reference-register-banner .banner-art{grid-column:1;grid-row:3;width:100%;max-width:320px;justify-self:center;margin-top:16px}.reference-register-banner .banner-art img{height:auto;max-height:210px}}
 .password-input{position:relative;min-width:0}
 .password-input input{padding-left:52px}
 .password-input .password-toggle{position:absolute;left:4px;top:50%;transform:translateY(-50%);display:grid;place-items:center;width:42px;height:40px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--muted);cursor:pointer;transition:background .15s,color .15s}

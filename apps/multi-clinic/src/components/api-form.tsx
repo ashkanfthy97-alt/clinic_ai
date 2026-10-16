@@ -3,6 +3,7 @@
 import { useId, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { PasswordInput } from "./password-input";
+import {registrationMessages} from "@/lib/auth/registration-messages";
 
 export type FormField = {
   name: string;
@@ -25,6 +26,8 @@ export type FormField = {
   options?: Array<{ value: string; label: string }>;
   direction?: "ltr" | "rtl";
   autoComplete?: string;
+  pattern?: string;
+  inputMode?: "numeric" | "text";
   includeEmpty?: boolean;
 };
 
@@ -84,8 +87,11 @@ export function ApiForm({
         body: JSON.stringify(payload),
       });
       if (!response.ok) {
+        const failure=await response.json().catch(()=>null);
         setMessage(
-          response.status === 429
+          endpoint==='/api/auth/register' && typeof failure?.errorCode==='string' && registrationMessages[failure.errorCode]
+            ? registrationMessages[failure.errorCode]
+            : response.status === 429
             ? "تعداد تلاش‌ها زیاد است. کمی بعد دوباره تلاش کنید."
             : "درخواست انجام نشد. اطلاعات و دسترسی خود را بررسی کنید و دوباره تلاش کنید.",
         );
@@ -195,12 +201,16 @@ export function ApiForm({
               autoComplete={field.autoComplete}
               defaultValue={field.value}
               disabled={pending || completed}
+              pattern={field.pattern}
+              inputMode={field.inputMode}
             />
           ) : (
             <input
               id={`${id}-${field.name}`}
               name={field.name}
               type={field.type ?? "text"}
+              pattern={field.pattern}
+              inputMode={field.inputMode}
               required={field.required}
               maxLength={field.maxLength}
               minLength={field.minLength}

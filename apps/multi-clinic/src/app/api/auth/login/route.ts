@@ -51,8 +51,9 @@ export async function POST(request: Request) {
       mfaSnapshot?.enabledAt
     ) {
       const code = boundedText(body.code, 64);
+      if(!code) return NextResponse.json({errorCode:"MFA_REQUIRED"},{status:401,headers:{"Cache-Control":"no-store"}});
       if (!(await consumeMfaCode(user.id, code ?? "")))
-        return genericFailure(401);
+        return NextResponse.json({errorCode:"MFA_INVALID"},{status:401,headers:{"Cache-Control":"no-store"}});
       mfaVerified = true;
     }
     const session = await db.transaction(async tx => {

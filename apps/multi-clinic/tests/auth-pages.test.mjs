@@ -13,7 +13,7 @@ test('authentication pages keep login, registration, recovery and reset forms se
   };
   for(const [page,[own,...others]] of Object.entries(pages)){
     const source=read(`src/app/${page}/page.tsx`);
-    assert.ok(source.includes(`endpoint="${own}"`),page);
+    assert.ok(page==='login'?read('src/components/login-form.tsx').includes(`fetch('${own}'`):source.includes(`endpoint="${own}"`),page);
     for(const other of others) assert.ok(!source.includes(`endpoint="${other}"`),`${page} must not embed ${other}`);
     assert.ok(read('src/components/site-shell.tsx').includes(`'/${page}'`),`${page} uses auth layout`);
   }

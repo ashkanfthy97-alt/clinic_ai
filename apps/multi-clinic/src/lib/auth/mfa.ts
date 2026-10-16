@@ -11,6 +11,7 @@ import { db } from "@/db/client";
 import { adminMfa, auditEvents, users } from "@/db/schema";
 import { hashInviteToken } from "./crypto";
 import { consumeAuthRateLimit } from "./rate-limit";
+import { normalizeMfaCode } from "./input-format";
 const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 function encryptionKey() {
   const key = process.env.MFA_ENCRYPTION_KEY;
@@ -204,6 +205,7 @@ export async function isMfaEnrolled(userId: string) {
   return Boolean(mfa?.enabledAt);
 }
 export async function consumeMfaCode(userId: string, code: string) {
+  code = normalizeMfaCode(code);
   await requireAdmin(userId);
   if (
     !(await consumeAuthRateLimit({
