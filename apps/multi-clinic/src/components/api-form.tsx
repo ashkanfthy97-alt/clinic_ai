@@ -94,7 +94,9 @@ export function ApiForm({
       if (!response.ok) {
         const failure=await response.json().catch(()=>null);
         setMessage(
-          endpoint==='/api/auth/register' && typeof failure?.errorCode==='string' && registrationMessages[failure.errorCode]
+          endpoint==='/api/auth/password-recovery' && failure?.errorCode==='RECOVERY_UNAVAILABLE'
+            ? 'ارسال ایمیل بازیابی هنوز راه‌اندازی نشده است. برای بازیابی دسترسی با پشتیبانی تماس بگیرید.'
+            : endpoint==='/api/auth/register' && typeof failure?.errorCode==='string' && registrationMessages[failure.errorCode]
             ? registrationMessages[failure.errorCode]
             : response.status === 429
             ? "تعداد تلاش‌ها زیاد است. کمی بعد دوباره تلاش کنید."

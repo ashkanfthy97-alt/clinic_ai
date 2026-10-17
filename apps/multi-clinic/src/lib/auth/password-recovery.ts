@@ -1,9 +1,8 @@
 import "server-only";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/db/client";
 import {
   auditEvents,
-  clinicMemberships,
   passwordRecoveryTokens,
   sessions,
   users,
@@ -39,14 +38,10 @@ export async function requestPasswordRecovery(
   const [user] = await db
     .select({ id: users.id })
     .from(users)
-    .innerJoin(clinicMemberships, eq(clinicMemberships.userId, users.id))
     .where(
       and(
         eq(users.email, email),
         isNull(users.disabledAt),
-        eq(users.platformRole, "member"),
-        eq(clinicMemberships.active, true),
-        inArray(clinicMemberships.role, ["owner", "manager", "doctor", "receptionist"]),
       ),
     )
     .limit(1);
@@ -112,7 +107,7 @@ export async function completePasswordRecovery(
       .from(users)
       .where(eq(users.id, recovery.userId))
       .for("update");
-    if (!user || user.disabledAt || user.platformRole !== "member")
+    if (!user || user.disabledAt)
       return false;
     // Hold the token and account locks before doing expensive password work.
     // Unknown, expired and consumed capabilities never reach scrypt.

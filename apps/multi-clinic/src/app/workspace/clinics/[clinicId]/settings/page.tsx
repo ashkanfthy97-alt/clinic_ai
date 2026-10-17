@@ -97,7 +97,7 @@ export default async function ClinicWorkspacePage({
           <p>نوبت‌ها: {Object.values(report.appointments).reduce((sum, count) => sum + count, 0)} · درخواست‌های تماس: {Object.values(report.contactRequests).reduce((sum, count) => sum + count, 0)}</p>
         </section>
       )}
-      <GoogleSignIn roles={[scope.role === "doctor" ? "doctor" : "receptionist"]} label="اتصال حساب گوگل با تأیید پیامک"/>
+      <GoogleSignIn roles={[scope.role === "doctor" ? "doctor" : "receptionist"]} label="اتصال حساب گوگل"/>
       {scope.role === "receptionist" && <AssistantPanel clinicId={clinicId} role="receptionist" />}
       {["owner", "doctor"].includes(scope.role) && (
         <Link className="button" href={`/workspace/clinics/${clinicId}/media`}>

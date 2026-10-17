@@ -1,6 +1,8 @@
 "use client";
 import {useEffect,useState} from "react";
 import Link from "next/link";
+import {googleErrors} from "@/lib/auth/google-errors";
+import {getSurfaceOrigin} from "@/lib/host-policy";
 import {useRouter} from "next/navigation";
 export function GoogleVerification({failed=false}:{failed?:boolean}) {
  const router=useRouter();
@@ -11,11 +13,11 @@ export function GoogleVerification({failed=false}:{failed?:boolean}) {
   event.preventDefault();if(busy||!consent)return;setBusy(true);setMessage("");
   try {
    const response=await fetch('/api/google/finish',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'login',consentAccepted:'yes'}),cache:'no-store'});
-   if(!response.ok)throw new Error();const data=await response.json();
+   const data=await response.json();if(!response.ok)throw new Error(typeof data.errorCode==='string'&&googleErrors[data.errorCode]?data.errorCode:'GOOGLE_LOGIN_FAILED');
    if(!['/patient','/workspace'].includes(data.redirect))throw new Error();router.replace(data.redirect);router.refresh();
-  }catch{setMessage('ورود تکمیل نشد. اگر با همین ایمیل حساب قبلی دارید، ابتدا با روش قبلی وارد شوید و گوگل را از تنظیمات متصل کنید.');setBusy(false)}
+  }catch(error){setMessage(error instanceof Error&&googleErrors[error.message]?error.message:'GOOGLE_LOGIN_FAILED');setBusy(false)}
  }
  if(loading)return <p role="status">در حال بررسی ورود…</p>;
  if(!pending||failed)return <section className="wrap page-section narrow"><h1>تکمیل ورود گوگل</h1><p role="alert">ورود گوگل انجام نشد یا منقضی شده است.</p><Link className="button secondary" href="/login">شروع دوبارهٔ ورود</Link></section>;
- return <section className="wrap page-section narrow"><h1>به Clinic AI خوش آمدید</h1><p>{pending.displayName}، حساب گوگل شما تأیید شد.</p><p dir="ltr">{pending.email}</p><p>{pending.role==='doctor'?'شماره تماس و مشخصات حرفه‌ای را هنگام درخواست ثبت مطب تکمیل می‌کنید.':pending.role==='receptionist'?'دسترسی به مطب با دعوت معتبر همان مطب فعال می‌شود.':'اکنون وارد داشبورد شوید؛ شماره همراه را هنگام رزرو نوبت تأیید می‌کنید.'}</p><form className="api-form" onSubmit={submit}><label className="consent-row"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)} required/>با ثبت اطلاعات حساب و <Link href="/privacy">حریم خصوصی</Link> موافقم.</label><button className="button" disabled={busy||!consent}>{busy?'در حال ورود…':'ورود به داشبورد'}</button>{message&&<p role="alert">{message}</p>}</form></section>;
+ return <section className="wrap page-section narrow"><h1>به Clinic AI خوش آمدید</h1><p>{pending.displayName}، حساب گوگل شما تأیید شد.</p><p dir="ltr">{pending.email}</p><p>{pending.role==='doctor'?'شماره تماس و مشخصات حرفه‌ای را هنگام درخواست ثبت مطب تکمیل می‌کنید.':pending.role==='receptionist'?'دسترسی به مطب با دعوت معتبر همان مطب فعال می‌شود.':'اکنون وارد داشبورد شوید؛ شماره همراه را هنگام رزرو نوبت تأیید می‌کنید.'}</p><form className="api-form" onSubmit={submit}><label className="consent-row"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)} required/>با ثبت اطلاعات حساب و <Link href="/privacy">حریم خصوصی</Link> موافقم.</label><button className="button" disabled={busy||!consent}>{busy?'در حال ورود…':'ورود به داشبورد'}</button>{message&&<div role="alert"><p>{googleErrors[message]}</p>{message==='GOOGLE_ADMIN_PASSWORD_REQUIRED'?<a className="button secondary" href={getSurfaceOrigin('manager')+'/login'}>ورود مدیر پلتفرم</a>:<><Link className="button secondary" href="/login">رفتن به ورود</Link> <Link href="/password-recovery">بازیابی گذرواژه</Link></>}</div>}</form></section>;
 }

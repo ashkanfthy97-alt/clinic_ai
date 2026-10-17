@@ -116,8 +116,8 @@ export async function completeGoogleLogin(token:string,origin:string,body:Record
      if(!session||user.email!==pending.email)throw new Error('Link requires active account');
     }
    }else{
-    const [existing]=await tx.select({id:users.id}).from(users).where(eq(users.email,pending.email)).limit(1);
-    if(existing)throw new Error('Existing account requires explicit linking');
+    const [existing]=await tx.select({id:users.id,platformRole:users.platformRole}).from(users).where(eq(users.email,pending.email)).limit(1);
+    if(existing)throw new Error(existing.platformRole==='platform_admin'?'GOOGLE_ADMIN_PASSWORD_REQUIRED':'GOOGLE_LINK_REQUIRED');
     const [user]=await tx.insert(users).values({email:pending.email,displayName:pending.displayName,platformRole:'member',accountKind:pending.role==='doctor'?'doctor':'staff'}).returning({id:users.id});userId=user.id;
    }
   }

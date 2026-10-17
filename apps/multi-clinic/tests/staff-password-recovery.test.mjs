@@ -38,8 +38,8 @@ test("recovery is non-enumerating, expiring, single-use and revokes sessions", a
     const unknownHttp = await requestRoute.POST(
       mutation("/api/auth/password-recovery", { email: "unknown@test.local" }),
     );
-    assert.equal(knownHttp.status, 202);
-    assert.equal(unknownHttp.status, 202);
+    assert.equal(knownHttp.status, 503);
+    assert.equal(unknownHttp.status, 503);
     assert.deepEqual(await knownHttp.json(), await unknownHttp.json());
     await d.exec(
       "DELETE FROM auth_rate_limits WHERE scope='password_recovery'",

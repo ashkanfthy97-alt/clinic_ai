@@ -61,7 +61,7 @@ export default async function WorkspacePage() {
       <Link className="text-link" href="/invitations/accept">
         پذیرش دعوت
       </Link>
-      <GoogleSignIn roles={[account?.kind === "doctor" ? "doctor" : "receptionist"]} label="اتصال حساب گوگل با تأیید پیامک"/>
+      <GoogleSignIn roles={[account?.kind === "doctor" ? "doctor" : "receptionist"]} label="اتصال حساب گوگل"/>
       <ApiForm
         endpoint="/api/auth/logout"
         submitLabel="خروج از حساب"
