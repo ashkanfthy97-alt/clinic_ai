@@ -13,6 +13,7 @@ import {
 } from "@/lib/notifications/email-provider";
 import { hashInviteToken, newOpaqueToken } from "./crypto";
 import { hashPassword } from "./password";
+import {getSurfaceOrigin} from '@/lib/host-policy';
 import {
   canAttemptRateLimitedRequest,
   consumeAuthRateLimit,
@@ -36,7 +37,7 @@ export async function requestPasswordRecovery(
     return response;
   if (!provider.configured) return response;
   const [user] = await db
-    .select({ id: users.id })
+    .select({ id: users.id,platformRole:users.platformRole })
     .from(users)
     .where(
       and(
@@ -56,7 +57,7 @@ export async function requestPasswordRecovery(
     })
     .returning({ id: passwordRecoveryTokens.id });
   try {
-    await provider.sendPasswordRecovery(email, token);
+    await provider.sendPasswordRecovery(email, token,getSurfaceOrigin(user.platformRole==='platform_admin'?'manager':'clinic'));
   } catch {
     await db
       .delete(passwordRecoveryTokens)
