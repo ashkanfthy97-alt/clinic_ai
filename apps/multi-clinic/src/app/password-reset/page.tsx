@@ -7,7 +7,7 @@ export default function PasswordResetPage() {
     <p className="eyebrow">بازیابی دسترسی</p>
     <h1>ثبت گذرواژهٔ جدید</h1>
     <p>کد خصوصی دریافت‌شده و گذرواژهٔ جدید خود را وارد کنید.</p>
-    <ApiForm endpoint="/api/auth/password-recovery/complete" extraFieldNames={['token']} submitLabel="ذخیرهٔ گذرواژهٔ جدید" successMessage="گذرواژه تغییر کرد. اکنون از صفحهٔ ورود وارد حساب شوید." fields={[
+    <ApiForm endpoint="/api/auth/password-recovery/complete" redirectTo="/login" extraFieldNames={['token']} submitLabel="ذخیرهٔ گذرواژهٔ جدید" successMessage="گذرواژه تغییر کرد. در حال انتقال به صفحهٔ ورود…" fields={[
       {name:"password",label:"گذرواژهٔ جدید (حداقل ۱۲ نویسه)",type:"password",required:true,minLength:12,maxLength:128,autoComplete:"new-password"},
     ]}><RecoveryTokenField/></ApiForm>
     <Link className="text-link" href="/login">رفتن به صفحهٔ ورود</Link>
