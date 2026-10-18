@@ -59,3 +59,12 @@ input[type=radio],input[type=checkbox]{width:18px;min-width:18px;height:18px;min
 .auth-brand-card h2{font-size:21px;line-height:1.8;color:#fff}
 .auth-brand-card p{font-size:12px;line-height:1.9;color:#e0f3ff;max-width:240px}
 @media(max-width:800px){.auth-main{grid-template-columns:minmax(0,1fr);width:min(100% - 28px,540px);margin:8px auto 32px}.auth-brand-panel{display:none}.auth-form-panel>.page-section{padding:26px 22px}.auth-header{padding:12px 18px}.auth-header .clinic-logo-image{width:68px}.auth-main h1{font-size:24px!important}.auth-form-panel{grid-column:1}.clinic-logo-image{width:64px}}
+
+/* Google brand colors remain independent of the Clinic AI theme. */
+.button.google-button{background:#fff;color:#1f1f1f;border:1px solid #747775;box-shadow:none;min-height:44px;gap:12px;transition:background .18s,border-color .18s,box-shadow .18s}
+.button.google-button:hover:not(:disabled){background:#f8faff;color:#1f1f1f;border-color:#747775;box-shadow:0 1px 3px #3c404326}
+.button.google-button:active:not(:disabled){background:#eef2f8}
+.button.google-button:focus-visible{outline:3px solid #4285f4;outline-offset:3px}
+.google-button .google-mark{width:20px;height:20px;min-width:20px;flex:0 0 20px;object-fit:contain;background:#fff;border-radius:50%}
+.button.google-button:disabled{background:#fff;color:#5f6368;opacity:.65;cursor:not-allowed}
+@media(prefers-reduced-motion:reduce){.button.google-button{transition:none}}
