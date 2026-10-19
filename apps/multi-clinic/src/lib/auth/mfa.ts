@@ -6,12 +6,13 @@ import {
   randomBytes,
   timingSafeEqual,
 } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq, gt, isNull } from "drizzle-orm";
 import { db } from "@/db/client";
-import { adminMfa, auditEvents, users } from "@/db/schema";
+import { adminMfa, auditEvents, sessions, users } from "@/db/schema";
 import { hashInviteToken } from "./crypto";
 import { consumeAuthRateLimit } from "./rate-limit";
 import { normalizeMfaCode } from "./input-format";
+import { createSession } from "./session";
 const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 function encryptionKey() {
   const key = process.env.MFA_ENCRYPTION_KEY;
@@ -153,6 +154,14 @@ export async function beginMfaEnrollment(userId: string) {
   };
 }
 export async function confirmMfaEnrollment(userId: string, code: string) {
+  return (await confirmMfaEnrollmentResult(userId, code)).recoveryCodes;
+}
+export async function confirmMfaEnrollmentSession(userId: string, sessionId: string, code: string) {
+  const result = await confirmMfaEnrollmentResult(userId, code, sessionId);
+  if (!result.session) throw new Error("Not authorized");
+  return { recoveryCodes: result.recoveryCodes, session: result.session };
+}
+async function confirmMfaEnrollmentResult(userId: string, code: string, sourceSessionId?: string) {
   await requireAdmin(userId);
   if (
     !(await consumeAuthRateLimit({
@@ -165,6 +174,15 @@ export async function confirmMfaEnrollment(userId: string, code: string) {
     throw new Error("Unavailable");
   return db.transaction(async (tx) => {
     await lockAdmin(tx, userId);
+    // Keep the source session active through enrollment and rotation. Logout
+    // and password reset must not be followed by issuance from a stale read.
+    if (sourceSessionId) {
+      const [source] = await tx.select({ id: sessions.id }).from(sessions)
+        .where(and(eq(sessions.id, sourceSessionId), eq(sessions.userId, userId),
+          isNull(sessions.revokedAt), gt(sessions.expiresAt, new Date())))
+        .for("no key update").limit(1);
+      if (!source) throw new Error("Not authorized");
+    }
     const [mfa] = await tx
       .select()
       .from(adminMfa)
@@ -194,7 +212,10 @@ export async function confirmMfaEnrollment(userId: string, code: string) {
       targetType: "user",
       targetId: userId,
     });
-    return codes;
+    const session = sourceSessionId ? await createSession(userId, true, tx) : null;
+    if (sourceSessionId) await tx.update(sessions).set({ revokedAt: new Date() })
+      .where(eq(sessions.id, sourceSessionId));
+    return { recoveryCodes: codes, session };
   });
 }
 export async function isMfaEnrolled(userId: string) {
@@ -217,6 +238,13 @@ export async function consumeMfaCode(userId: string, code: string) {
   )
     return false;
   return db.transaction(async (tx) => {
+    return consumeMfaCodeInTransaction(tx, userId, code);
+  });
+}
+// Callers must rate limit before entering the transaction. Keeping proof
+// consumption with identity linking and session creation makes them atomic.
+export async function consumeMfaCodeInTransaction(tx: MfaTransaction, userId: string, code: string) {
+    code = normalizeMfaCode(code);
     await lockAdmin(tx, userId);
     const [mfa] = await tx
       .select()
@@ -239,5 +267,4 @@ export async function consumeMfaCode(userId: string, code: string) {
       )
       .where(eq(adminMfa.userId, userId));
     return true;
-  });
 }

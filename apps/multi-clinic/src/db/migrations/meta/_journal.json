@@ -148,6 +148,13 @@
       "when": 1792200002000,
       "tag": "0020_staff_phone_verification",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1792341664534,
+      "tag": "0021_google_manager_mfa",
+      "breakpoints": true
     }
   ]
 }

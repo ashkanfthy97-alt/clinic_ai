@@ -871,7 +871,7 @@ export const googleAttempts = pgTable("google_attempts", {
   linkSessionId: uuid("link_session_id").references(() => sessions.id, { onDelete: "restrict" }),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   consumedAt: timestamp("consumed_at", { withTimezone: true }),
-}, t => [check("google_attempts_role_check", sql`${t.role} IN ('doctor','receptionist','patient')`), index("google_attempts_expiry_idx").on(t.expiresAt)]);
+}, t => [check("google_attempts_role_check", sql`${t.role} IN ('doctor','receptionist','patient','platform_admin')`), index("google_attempts_expiry_idx").on(t.expiresAt)]);
 
 export const googlePending = pgTable("google_pending", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -890,7 +890,7 @@ export const googlePending = pgTable("google_pending", {
   codeAttempts: integer("code_attempts").notNull().default(0),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   consumedAt: timestamp("consumed_at", { withTimezone: true }),
-}, t => [check("google_pending_role_check", sql`${t.role} IN ('doctor','receptionist','patient')`), index("google_pending_expiry_idx").on(t.expiresAt)]);
+}, t => [check("google_pending_role_check", sql`${t.role} IN ('doctor','receptionist','patient','platform_admin')`), index("google_pending_expiry_idx").on(t.expiresAt)]);
 
 export const staffVerifiedPhones = pgTable("staff_verified_phones", {
   userId: uuid("user_id").primaryKey().references(() => users.id, { onDelete: "restrict" }),

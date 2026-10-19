@@ -16,7 +16,7 @@ export async function POST(request: Request) {
   const body = await readJsonObject(request, 1024),
     email = normalizeEmail(body?.email);
   try {
-    if (email) await requestPasswordRecovery(email);
+    if (email) await requestPasswordRecovery(email, emailProvider, request);
   } catch {
     /* No account-dependent status or delivery details. */
   }

@@ -60,6 +60,10 @@ test("public-search: published branches of active clinics only; shared building 
       );
       return (await database.query(query.sql, query.params)).rows;
     };
+    await database.exec(
+      "INSERT INTO clinic_branches (clinic_id,name,building_name,city,address,is_published,active) VALUES ('00000000-0000-0000-0000-000000000001','تعطیل','ساختمان تعطیل','تهران','نشانی تعطیل',true,false)",
+    );
+    assert.equal((await search("تعطیل")).length, 0, "inactive branches remain hidden even if previously published");
     assert.deepEqual((await search("")).map((row) => row.slug).sort(), [
       "clinic-1",
       "clinic-2",

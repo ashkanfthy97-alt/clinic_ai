@@ -83,7 +83,8 @@ export function buildPublicClinicSearchSql(query: string, limit = 100, insurance
     ${clinicBranches.name} AS "branchName", ${clinicBranches.buildingName} AS "buildingName",
     ${clinicBranches.city} AS "city", ${clinicBranches.address} AS "address", ${clinicBranches.timeZone} AS "timeZone"
     FROM ${clinics} INNER JOIN ${clinicBranches} ON ${clinicBranches.clinicId} = ${clinics.id}
-    WHERE ${clinics.status} = ${"active"} AND ${clinics.profileStatus} = ${"published"} AND ${clinicBranches.isPublished} = ${true}
+    WHERE ${clinics.status} = ${"active"} AND ${clinics.profileStatus} = ${"published"}
+      AND ${clinicBranches.active} = ${true} AND ${clinicBranches.isPublished} = ${true}
       AND ${validInsuranceSearchFilters(insuranceFilters)}
       AND ${insuranceFilters.baseInsurance ? sql`${clinics.insuranceContracts}->'base' @> ${JSON.stringify([insuranceFilters.baseInsurance])}::jsonb` : sql`true`}
       AND ${insuranceFilters.supplementaryInsurance ? sql`${clinics.insuranceContracts}->'supplementary' @> ${JSON.stringify([insuranceFilters.supplementaryInsurance])}::jsonb` : sql`true`}

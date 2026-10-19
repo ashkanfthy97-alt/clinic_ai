@@ -1,8 +1,6 @@
 /* Separate authentication pages share presentation, never forms. */
 .login-mfa-step{padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--tint);display:grid;gap:10px}
 .login-mfa-step p{font-size:12px;line-height:1.9;color:var(--muted)}
-.reference-register-banner .banner-art{display:block;min-width:0}
-@media(max-width:800px){.reference-register-banner .banner-art{grid-column:1;grid-row:3;width:100%;max-width:320px;justify-self:center;margin-top:16px}.reference-register-banner .banner-art img{height:auto;max-height:210px}}
 .password-input{position:relative;min-width:0}
 .password-input input{padding-left:52px}
 .password-input .password-toggle{position:absolute;left:4px;top:50%;transform:translateY(-50%);display:grid;place-items:center;width:42px;height:40px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--muted);cursor:pointer;transition:background .15s,color .15s}
@@ -27,17 +25,17 @@ input[type=radio],input[type=checkbox]{width:18px;min-width:18px;height:18px;min
 .clinic-logo-image{display:block;width:76px;height:auto;aspect-ratio:488/420;object-fit:contain;background:#fff;border-radius:10px}
 .reference-public-header{padding-block:8px}
 .sidebar-brand .clinic-logo-image{width:94px}
-.auth-header{max-width:1152px;margin:auto;padding:14px 24px}
+.auth-header{max-width:1152px;margin:auto;padding:20px 24px;display:flex;align-items:center;justify-content:space-between}
 .auth-header .clinic-logo-image{width:84px}
-.auth-main{width:min(100% - 48px,1040px);max-width:1040px;margin:16px auto 48px;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);min-height:0;overflow:clip;align-items:stretch;border-radius:24px}
+.auth-main{display:grid;background:var(--surface);border:1px solid var(--line);width:min(100% - 48px,1040px);max-width:1040px;margin:24px auto 56px;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);min-height:650px;overflow:clip;box-shadow:0 18px 65px #0a376311;align-items:stretch;border-radius:24px}
 .auth-main:after{content:none;display:none}
 .auth-form-panel{min-width:0;grid-column:1;grid-row:1}
-.auth-form-panel>.page-section{width:100%;max-width:none;padding:32px 36px;margin:0}
+.auth-form-panel>.page-section{width:100%;max-width:none;padding:40px 42px;margin:0}
 .auth-main h1{font-size:26px!important;line-height:1.6;margin-bottom:8px}
 .auth-main .eyebrow{font-size:12px;color:var(--green);margin-bottom:6px}
 .auth-main .page-section>p{font-size:13px;line-height:1.9;margin-bottom:16px}
 .auth-main input,.auth-main select{min-height:44px;border-color:var(--line);background:var(--surface)}
-.auth-main .api-form{margin-block:20px;gap:12px}
+.auth-main .api-form{margin-block:24px;gap:16px}.auth-main .api-form>.button{width:100%;justify-self:stretch;min-height:48px}
 .auth-main .form-field label{font-size:12px}
 .auth-main .form-message:empty{display:none}
 .auth-main .google-sign-in{padding:14px;margin:16px 0;gap:10px;background:var(--tint)}
@@ -53,12 +51,12 @@ input[type=radio],input[type=checkbox]{width:18px;min-width:18px;height:18px;min
 @media(max-width:420px){.auth-help-links{grid-template-columns:1fr}}
 .auth-divider{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:11px;margin-block:18px}
 .auth-divider:before,.auth-divider:after{content:'';height:1px;flex:1;background:var(--line)}
-.auth-brand-panel{grid-column:2;grid-row:1;min-width:0;position:relative;display:flex;align-items:center;justify-content:center;padding:32px;background:linear-gradient(160deg,#06376ee0,#0879a3cc),url('/design/clinic-photos.png') center/cover;color:#fff}
-.auth-brand-card{position:sticky;top:36px;text-align:center;align-self:flex-start;margin-block:auto;display:grid;justify-items:center;gap:18px;width:100%}
-.auth-brand-card .clinic-logo-image{width:172px;height:auto;border-radius:22px;box-shadow:0 12px 40px #00224233}
-.auth-brand-card h2{font-size:21px;line-height:1.8;color:#fff}
-.auth-brand-card p{font-size:12px;line-height:1.9;color:#e0f3ff;max-width:240px}
-@media(max-width:800px){.auth-main{grid-template-columns:minmax(0,1fr);width:min(100% - 28px,540px);margin:8px auto 32px}.auth-brand-panel{display:none}.auth-form-panel>.page-section{padding:26px 22px}.auth-header{padding:12px 18px}.auth-header .clinic-logo-image{width:68px}.auth-main h1{font-size:24px!important}.auth-form-panel{grid-column:1}.clinic-logo-image{width:64px}}
+.auth-brand-panel{grid-column:2;grid-row:1;min-width:0;position:relative;display:flex;align-items:center;justify-content:center;padding:32px;background:radial-gradient(circle at 10% 10%,#4389c944,transparent 55%),linear-gradient(155deg,var(--brand-navy),var(--brand-deep));color:#fff;overflow:hidden}
+.auth-brand-card{position:relative;text-align:right;display:grid;justify-items:start;gap:20px;width:100%;z-index:1}.auth-brand-panel:before,.auth-brand-panel:after{content:"";position:absolute;width:460px;height:460px;border:1px solid #ffffff12;border-radius:50%;left:-230px;bottom:-170px}.auth-brand-panel:after{width:360px;height:360px;left:-180px;bottom:-120px}.auth-brand-eyebrow{font-size:10px;color:#bdd7ee;letter-spacing:.3px}.auth-brand-features{display:grid;gap:16px;border-top:1px solid #ffffff21;width:100%;padding-top:22px}.auth-brand-features span{display:flex;align-items:center;gap:12px;font-size:12px;color:#e5eff9}.auth-brand-features svg{color:#9bd3ff}.auth-brand-note{font-size:10px;color:#b7cce1;margin-top:12px}
+.auth-brand-card .clinic-logo-image{width:122px;height:auto;border-radius:22px;box-shadow:0 12px 40px #00224233}
+.auth-brand-card h2{font-size:25px;line-height:1.9;color:#fff}
+.auth-brand-card p{font-size:12px;line-height:1.9;color:#e0f3ff;max-width:300px}
+@media(max-width:800px){.auth-main{min-height:0;grid-template-columns:minmax(0,1fr);width:min(100% - 28px,540px);margin:8px auto 32px}.auth-brand-panel{display:none}.auth-form-panel>.page-section{padding:26px 22px}.auth-header{padding:12px 18px}.auth-header .clinic-logo-image{width:68px}.auth-main h1{font-size:24px!important}.auth-form-panel{grid-column:1}.clinic-logo-image{width:64px}}
 
 /* Google brand colors remain independent of the Clinic AI theme. */
 .button.google-button{background:#fff;color:#1f1f1f;border:1px solid #747775;box-shadow:none;min-height:44px;gap:12px;transition:background .18s,border-color .18s,box-shadow .18s}

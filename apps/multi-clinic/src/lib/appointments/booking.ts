@@ -7,6 +7,7 @@ import { appointmentRequests, appointmentStatusHistory, appointments, clinicBran
 import { generateBookableSlots } from "@/lib/availability/generate";
 import { encryptPatientPhone, normalizeIranianMobile, patientPhoneLookupHash } from "@/lib/patients/phone";
 import { consumeAuthRateLimit } from "@/lib/auth/rate-limit";
+import { isUuid } from "@/lib/http";
 
 export class BookingError extends Error {}
 export type VerifiedPatient = { id: string; phoneLookupHash: string };
@@ -44,7 +45,7 @@ export function appointmentProposalFingerprint(proposal: { id: string; clinicId:
 }
 
 export async function createOnlineBookingInTransaction(tx: BookingTx, input: BookingInput, patient: VerifiedPatient, idempotencyKey: string, options: BookingOptions) {
-  if (!/^[0-9a-f-]{36}$/i.test(input.clinicId) || !/^[0-9a-f-]{36}$/i.test(input.branchId) || !/^[0-9a-f-]{36}$/i.test(input.practitionerId) || !/^[0-9a-f-]{36}$/i.test(input.serviceId) || typeof input.start !== "string" || input.start.length > 40 || !/^[A-Za-z0-9_-]{16,128}$/.test(idempotencyKey) || !/^[a-zA-Z0-9._-]{3,64}$/.test(options.consentVersion)) throw new BookingError("اطلاعات رزرو کامل نیست.");
+  if (!isUuid(input.clinicId) || !isUuid(input.branchId) || !isUuid(input.practitionerId) || !isUuid(input.serviceId) || typeof input.start !== "string" || input.start.length > 40 || !/^[A-Za-z0-9_-]{16,128}$/.test(idempotencyKey) || !/^[a-zA-Z0-9._-]{3,64}$/.test(options.consentVersion)) throw new BookingError("اطلاعات رزرو کامل نیست.");
   const startsAt = new Date(input.start), now = options.now ?? new Date();
   if (!Number.isFinite(startsAt.getTime()) || startsAt <= now) throw new BookingError("این زمان در دسترس نیست.");
   const idem = keyedHash("booking", idempotencyKey);
@@ -104,7 +105,7 @@ export async function createOnlineBooking(input: BookingInput, patient: Verified
 }
 
 export async function acceptAppointmentProposal(requestId: string, patient: VerifiedPatient, expectedFingerprint: string) {
-  if (!/^[0-9a-f-]{36}$/i.test(requestId) || !/^[a-f0-9]{64}$/.test(expectedFingerprint)) throw new BookingError("زمان پیشنهادی تغییر کرده است.");
+  if (!isUuid(requestId) || !/^[a-f0-9]{64}$/.test(expectedFingerprint)) throw new BookingError("زمان پیشنهادی تغییر کرده است.");
   try {
     return await db.transaction(async (tx) => {
       const [proposal] = await tx.select().from(appointmentRequests).where(and(eq(appointmentRequests.id, requestId), eq(appointmentRequests.patientId, patient.id))).limit(1).for("update");
@@ -138,7 +139,7 @@ export async function cancelPatientBooking(appointmentId: string, patient: Verif
 
 export async function createAppointmentRequest(input: { clinicId: string; branchId: string; serviceId?: string; mobile: unknown; preferredTimes: unknown; contactMethod?: unknown; privacyConsent: boolean; consentVersion: string; insurance?: PatientInsurance }) {
   const mobile = normalizeIranianMobile(input.mobile), preferred = input.preferredTimes;
-  if (!mobile || input.privacyConsent !== true || !Array.isArray(preferred) || preferred.length < 1 || preferred.length > 3 || !preferred.every((x) => typeof x === "string" && x.trim().length >= 3 && x.trim().length <= 120) || !/^[0-9a-f-]{36}$/i.test(input.clinicId) || !/^[0-9a-f-]{36}$/i.test(input.branchId) || (input.serviceId && !/^[0-9a-f-]{36}$/i.test(input.serviceId)) || !/^[a-zA-Z0-9._-]{3,64}$/.test(input.consentVersion)) throw new BookingError("اطلاعات درخواست کامل نیست.");
+  if (!mobile || input.privacyConsent !== true || !Array.isArray(preferred) || preferred.length < 1 || preferred.length > 3 || !preferred.every((x) => typeof x === "string" && x.trim().length >= 3 && x.trim().length <= 120) || !isUuid(input.clinicId) || !isUuid(input.branchId) || (input.serviceId !== undefined && !isUuid(input.serviceId)) || !/^[a-zA-Z0-9._-]{3,64}$/.test(input.consentVersion)) throw new BookingError("اطلاعات درخواست کامل نیست.");
   const lookup = patientPhoneLookupHash(mobile);
   if (!(await consumeAuthRateLimit({ scope: "patient_request_phone", identifier: lookup, maximum: 4, windowMs: 60 * 60_000 }))) throw new BookingError("درخواست‌های زیادی ثبت شده است. کمی بعد دوباره تلاش کنید.");
   const patientPromise = db.insert(patientIdentities).values({ phoneCiphertext: encryptPatientPhone(mobile), phoneLookupHash: lookup }).onConflictDoNothing().returning({ id: patientIdentities.id });

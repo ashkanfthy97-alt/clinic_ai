@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { fixture } from "./operations-fixture.mjs";
-test("Tehran slots intersect hours, exclude breaks, closures, leave and buffer; gates fail closed", async () => {
+test("Tehran slots intersect hours, exclude breaks, closures, leave and buffer; gates fail closed", async (t) => {
+  // The HTTP preview uses the current clock; keep it aligned with the dated slot fixture.
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-10-18T19:30:00Z") });
   const f = await fixture();
   const ops = await import("../src/lib/clinics/operations.ts");
   const { generateBookableSlots, wallTimeToUtc } =

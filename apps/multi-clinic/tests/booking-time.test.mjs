@@ -21,6 +21,19 @@ test("verified patient books once per Tehran date; contact requests never consum
   assert.equal(booking.tehranDate(new Date("2026-10-18T20:30:00Z")), "2026-10-19");
   const patient = await phone.getOrCreatePatient("09123456789");
   const slot = { clinicId:f.a, branchId:f.branchA, practitionerId, serviceId, start:"2026-10-18T06:00:00.000Z" };
+  for (const field of ["clinicId", "branchId", "practitionerId", "serviceId"]) {
+    await assert.rejects(
+      () => booking.createOnlineBooking({ ...slot, [field]: "-".repeat(36) }, patient, "invalid-id-1234567890", { now:new Date("2026-10-17T00:00:00Z"), consentVersion:"privacy-2026-01" }),
+      booking.BookingError,
+      `${field} must fail as client input before reaching a database UUID cast`,
+    );
+  }
+  await assert.rejects(() => booking.acceptAppointmentProposal("-".repeat(36), patient, "a".repeat(64)), booking.BookingError);
+  const contactRequest = { clinicId:f.a, branchId:f.branchA, mobile:"09123456789", preferredTimes:["شنبه صبح"], privacyConsent:true, consentVersion:"privacy-2026-01" };
+  for (const field of ["clinicId", "branchId", "serviceId"]) {
+    await assert.rejects(() => booking.createAppointmentRequest({ ...contactRequest, [field]: "-".repeat(36) }), booking.BookingError);
+  }
+  await assert.rejects(() => booking.createAppointmentRequest({ ...contactRequest, serviceId: "" }), booking.BookingError);
   const one = await booking.createOnlineBooking(slot, patient, "key-1234567890123456", { now:new Date("2026-10-17T00:00:00Z"), consentVersion:"privacy-2026-01" });
   assert.equal(one.status, "pending_confirmation");
   const again = await booking.createOnlineBooking(slot, patient, "key-1234567890123456", { now:new Date("2026-10-17T00:00:00Z"), consentVersion:"privacy-2026-01" });

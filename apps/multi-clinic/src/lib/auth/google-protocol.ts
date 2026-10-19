@@ -2,8 +2,8 @@ import "server-only";
 import { createHash, createHmac, randomBytes, createCipheriv, createDecipheriv } from "node:crypto";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { normalizeEmail } from "@/lib/http";
-export type GoogleRole = "doctor" | "receptionist" | "patient";
-export function isGoogleRole(value: unknown): value is GoogleRole { return ["doctor","receptionist","patient"].includes(String(value)); }
+export type GoogleRole = "doctor" | "receptionist" | "patient" | "platform_admin";
+export function isGoogleRole(value: unknown): value is GoogleRole { return ["doctor","receptionist","patient","platform_admin"].includes(String(value)); }
 export const opaque = () => randomBytes(32).toString("base64url");
 function secret() { const value=process.env.SESSION_SECRET; if(!value||value.length<32) throw new Error("Identity unavailable"); return value; }
 export function googleHash(value: string) { return createHmac("sha256",secret()).update("google-identity:"+value).digest("hex"); }

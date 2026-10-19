@@ -19,6 +19,15 @@ test('sibling same-site origins cannot mutate another host', () => {
  assert.equal(isSameOriginMutation(req(getSurfaceOrigin('clinic'))),false);
  assert.equal(isSameOriginMutation(req(manager,'attacker.example')),false);
 });
+
+test('public appointment catalog has an exact public and clinic host allowlist', () => {
+ const path = '/api/public/appointment-options';
+ for (const surface of ['public', 'clinic']) assert.equal(isPathAllowed(surface, path), true);
+ assert.equal(isPathAllowed('manager', path), false);
+ for (const surface of ['public', 'manager', 'clinic']) {
+  for (const suffix of ['/private', '-private', '/']) assert.equal(isPathAllowed(surface, path + suffix), false);
+ }
+});
 test('production does not enable the localhost compatibility surface or trust forwarded hosts',()=>{
  const previous=process.env.NODE_ENV;process.env.NODE_ENV='production';
  try {

@@ -11,6 +11,6 @@ if (!target) {
 const childEnvironment = { ...process.env, LOCAL_TEST_DATABASE_URL: target };
 delete childEnvironment.DATABASE_URL;
 delete childEnvironment.TEST_DATABASE_URL;
-const result = spawnSync(process.execPath, ["--conditions=react-server", "--import", "tsx", "--test", "tests/postgres-concurrency.test.mjs", "tests/postgres-onboarding-concurrency.test.mjs", "tests/assistant-provider-limits-db.test.mjs", "tests/google-postgres-concurrency.test.mjs"], { env: childEnvironment, stdio: "inherit" });
+const result = spawnSync(process.execPath, ["--conditions=react-server", "--import", "tsx", "--test", "tests/postgres-concurrency.test.mjs", "tests/postgres-onboarding-concurrency.test.mjs", "tests/assistant-provider-limits-db.test.mjs", "tests/google-postgres-concurrency.test.mjs", "tests/google-manager-postgres-concurrency.test.mjs", "tests/mfa-enrollment-postgres-concurrency.test.mjs"], { env: childEnvironment, stdio: "inherit" });
 if (result.error) throw result.error;
 process.exitCode = result.status ?? 1;

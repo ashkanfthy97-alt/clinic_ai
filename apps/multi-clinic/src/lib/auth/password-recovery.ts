@@ -25,7 +25,25 @@ const response = {
 export async function requestPasswordRecovery(
   email: string,
   provider: EmailProvider = emailProvider,
+  request?: Request,
 ) {
+  // Gate rotating identities before creating per-email buckets or querying
+  // accounts. Keep the public result identical when any budget is exhausted.
+  if (
+    !(await consumeAuthRateLimit({
+      scope: "password_recovery_request",
+      identifier: "staff_password_recovery",
+      maximum: 100,
+      windowMs: 900000,
+    }))
+  ) return response;
+  if (
+    request &&
+    !(await canAttemptRateLimitedRequest(request, {
+      scope: "password_recovery_ip",
+      maximum: 10,
+    }))
+  ) return response;
   if (
     !(await consumeAuthRateLimit({
       scope: "password_recovery",

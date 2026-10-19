@@ -3,9 +3,13 @@ import {GoogleSignIn} from "@/components/google-sign-in";
 import { headers } from "next/headers";
 import { getSurfaceOrigin } from "@/lib/host-policy";
 import { LoginForm } from "@/components/login-form";
+import {developmentGoogleEntryOrigin,isManagerLogin} from '@/lib/auth/google-local-entry';
 
-export default async function LoginPage() {
-  const manager = (await headers()).get("x-clinic-surface") === "manager";
+export default async function LoginPage({searchParams}:{searchParams:Promise<{surface?:string|string[];role?:string|string[]}>}) {
+  const host = (await headers()).get('host');
+  const query = await searchParams;
+  const manager = isManagerLogin(host,query.surface);
+  const localEntryOrigin = developmentGoogleEntryOrigin(host);
   return (
     <section className="wrap page-section narrow">
       <p className="eyebrow">خوش آمدید</p>
@@ -15,7 +19,7 @@ export default async function LoginPage() {
         می‌شود.
       </p>
       {!manager && <Link className="button secondary" href={`${getSurfaceOrigin("public")}/patient`}>ورود بیمار با شماره همراه</Link>}
-      {!manager && <GoogleSignIn roles={["doctor","receptionist"]} label="ورود با گوگل"/>}
+      <GoogleSignIn roles={manager?["platform_admin"]:query.role==='receptionist'?["receptionist","doctor"]:["doctor","receptionist"]} intent="login" localEntryOrigin={localEntryOrigin} label="ورود با گوگل"/>
       <LoginForm manager={manager}/>
       {!manager && <div className="auth-help-links">
       <Link href="/password-recovery">

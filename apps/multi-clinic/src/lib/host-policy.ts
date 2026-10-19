@@ -35,7 +35,7 @@ export function isPathAllowed(surface: AppSurface, path: string): boolean {
   if (surface === "legacy") return true;
   if (path === "/appointment-assistant") return surface === "public";
   if (path.startsWith("/_next/") || /\.(?:svg|png|jpg|webp|ico|woff2?)$/.test(path) || ["/api/health", "/api/ready", "/manifest.webmanifest", "/sw.js", "/offline.html", "/privacy", "/access-denied"].includes(path)) return true;
-  if (path.startsWith("/api/google/") || path === "/verify-google") return surface === "public" || surface === "clinic";
+  if (path.startsWith("/api/google/") || path === "/verify-google") return surface === "public" || surface === "clinic" || surface === "manager";
   if (path.startsWith("/api/platform/") || path.startsWith("/workspace/platform")) return surface === "manager";
   if (path.startsWith("/api/clinics/") || path.startsWith("/workspace/clinics") || path.startsWith("/workspace/doctor") || path.startsWith("/api/doctor/") || path.startsWith("/doctor")) return surface === "clinic";
   if (path.startsWith("/api/auth/") || ["/login", "/password-recovery", "/password-reset"].includes(path)) return surface !== "public";
@@ -44,6 +44,6 @@ export function isPathAllowed(surface: AppSurface, path: string): boolean {
   if (path === "/clinic-application" || path.startsWith("/api/clinic-applications")) return surface === "clinic";
   if (path === "/") return true;
   // New manager and clinic APIs must be explicitly classified, rather than silently exposed.
-  if (path.startsWith("/api/")) return surface !== "manager" && ["/api/appointments", "/api/appointment-requests", "/api/assistant/public", "/api/public/availability"].includes(path);
+  if (path.startsWith("/api/")) return surface !== "manager" && ["/api/appointments", "/api/appointment-requests", "/api/assistant/public", "/api/public/availability", "/api/public/appointment-options"].includes(path);
   return surface === "public" && path.startsWith("/clinics");
 }

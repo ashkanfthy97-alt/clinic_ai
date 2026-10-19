@@ -1,10 +1,6 @@
 import { NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
-import { db } from "@/db/client";
-import { sessions } from "@/db/schema";
-import { beginMfaEnrollment, confirmMfaEnrollment } from "@/lib/auth/mfa";
+import { beginMfaEnrollment, confirmMfaEnrollmentSession } from "@/lib/auth/mfa";
 import {
-  createSession,
   getCurrentUser,
   sessionCookieName,
 } from "@/lib/auth/session";
@@ -27,13 +23,8 @@ export async function POST(request: Request) {
       });
     const code = boundedText(body.code, 6);
     if (body.action !== "confirm" || !code) return genericFailure();
-    const recoveryCodes = await confirmMfaEnrollment(user.id, code);
+    const { recoveryCodes, session } = await confirmMfaEnrollmentSession(user.id, user.sessionId, code);
     // Enrollment establishes a new elevated session; old password-only sessions remain restricted.
-    const session = await createSession(user.id, true);
-    await db
-      .update(sessions)
-      .set({ revokedAt: new Date() })
-      .where(eq(sessions.id, user.sessionId));
     const response = NextResponse.json(
       { ok: true, recoveryCodes },
       { headers: { "Cache-Control": "no-store" } },
