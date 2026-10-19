@@ -2,6 +2,7 @@ import "server-only";
 import { createHash, createHmac, randomBytes, createCipheriv, createDecipheriv } from "node:crypto";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { normalizeEmail } from "@/lib/http";
+import type {GoogleCallbackStage} from './google-callback-diagnostics';
 export type GoogleRole = "doctor" | "receptionist" | "patient" | "platform_admin";
 export function isGoogleRole(value: unknown): value is GoogleRole { return ["doctor","receptionist","patient","platform_admin"].includes(String(value)); }
 export const opaque = () => randomBytes(32).toString("base64url");
@@ -28,12 +29,14 @@ export async function verifyGoogleIdToken(token:string,nonce:string,clientId:str
  if(payload.nonce!==nonce||payload.email_verified!==true||!email||!payload.sub||payload.sub.length>255||(payload.azp!==undefined&&payload.azp!==clientId)||(Array.isArray(payload.aud)&&payload.aud.length>1&&payload.azp!==clientId))throw new Error('Invalid identity');
  return {subject:payload.sub,email,displayName:typeof payload.name==='string'?payload.name.slice(0,160).trim()||'کاربر گوگل':'کاربر گوگل'};
 }
-export async function exchangeGoogleCode(origin:string,code:string,verifier:string,nonce:string) {
+export async function exchangeGoogleCode(origin:string,code:string,verifier:string,nonce:string,onStage?:(stage:GoogleCallbackStage)=>void) {
+ onStage?.('token_exchange');
  const config=googleConfig(origin);
  const response=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({code,client_id:config.clientId,client_secret:config.clientSecret,redirect_uri:config.redirectUri,grant_type:'authorization_code',code_verifier:verifier}),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(8000)});
  if(!response.ok||Number(response.headers.get('content-length')??0)>25000)throw new Error('Google unavailable');
  const reader=response.body?.getReader();if(!reader)throw new Error('Google unavailable');let text='',bytes=0;const decoder=new TextDecoder();while(true){const {done,value}=await reader.read();if(done)break;bytes+=value.length;if(bytes>25000){await reader.cancel();throw new Error('Google unavailable');}text+=decoder.decode(value,{stream:true});}text+=decoder.decode();
  const data=JSON.parse(text);if(typeof data.id_token!=='string')throw new Error('Google unavailable');
+ onStage?.('id_token_verification');
  return verifyGoogleIdToken(data.id_token,nonce,config.clientId);
 }
 export function googleCookieName(kind:'flow'|'pending') { return (process.env.NODE_ENV==='production'?'__Host-':'')+'clinicai_google_'+kind; }

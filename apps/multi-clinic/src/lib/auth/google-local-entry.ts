@@ -1,6 +1,6 @@
 import {getRequestSurface} from '@/lib/host-policy';
 
-// Google's registered development callback uses plain localhost. This entry
+// The expected development callback uses plain localhost. This entry
 // changes the complete browser origin before OAuth; it never moves a session.
 export function isLocalGoogleLoginHost(host:string|null) {
  return process.env.NODE_ENV!=='production'&&host?.toLowerCase()==='localhost:3100'&&getRequestSurface(host)==='legacy';
