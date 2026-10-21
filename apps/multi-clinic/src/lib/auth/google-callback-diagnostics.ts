@@ -12,3 +12,15 @@ export function googleCallbackDiagnostic(stage:GoogleCallbackStage,error:unknown
  }
  return {event:'auth.google.callback_failed' as const,stage,reason};
 }
+
+
+export function googleCallbackFailure(stage:GoogleCallbackStage,error:unknown,providerError?:string|null) {
+ if(stage==='attempt')return 'flow_expired';
+ if(stage==='authorization_response'&&providerError==='access_denied')return 'cancelled';
+ if(stage==='token_exchange')return 'provider_unavailable';
+ if(stage==='id_token_verification'){
+  const {reason}=googleCallbackDiagnostic(stage,error);
+  return reason==='timeout'||reason==='jwks_response_invalid'?'provider_unavailable':'identity_rejected';
+ }
+ return 'google';
+}

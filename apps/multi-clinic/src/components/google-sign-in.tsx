@@ -1,14 +1,17 @@
 "use client";
 import {useEffect,useState} from "react";
 import Image from 'next/image';
+import {developmentGoogleEntryOrigin} from '@/lib/auth/google-local-entry';
 type Role='doctor'|'receptionist'|'patient'|'platform_admin';
 const labels:Record<Role,string>={doctor:'دکتر',receptionist:'منشی',patient:'بیمار',platform_admin:'مدیر پلتفرم'};
-export function GoogleSignIn({roles,label='ادامه با گوگل',localEntryOrigin=null,intent='link'}:{roles:Role[];label?:string;localEntryOrigin?:string|null;intent?:'login'|'link'}){
+export function GoogleSignIn({roles,label='ادامه با گوگل',intent='link'}:{roles:Role[];label?:string;localEntryOrigin?:string|null;intent?:'login'|'link'}){
  const [role,setRole]=useState<Role>(roles[0]),[enabled,setEnabled]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
  useEffect(()=>{const controller=new AbortController();fetch('/api/google/status',{cache:'no-store',signal:controller.signal}).then(r=>r.ok?r.json():{enabled:false}).then(data=>{if(!controller.signal.aborted)setEnabled(data.enabled===true)}).catch(()=>{});return()=>controller.abort()},[]);
  async function start(){setBusy(true);setMessage('');try{
-  if(localEntryOrigin==='http://localhost:3100'){
-   const entry=new URL('/login',localEntryOrigin);entry.searchParams.set('surface',role==='platform_admin'?'manager':'clinic');
+  const entryOrigin=intent==='login'||role==='patient'?developmentGoogleEntryOrigin(window.location.host):null;
+  if(entryOrigin==='http://localhost:3100'&&process.env.NODE_ENV!=='production'){
+   if(role==='patient'){window.location.assign(new URL('/patient',entryOrigin).href);return}
+   const entry=new URL('/login',entryOrigin);entry.searchParams.set('surface',role==='platform_admin'?'manager':'clinic');
    if(role!=='platform_admin')entry.searchParams.set('role',role);
    window.location.assign(entry.href);return;
   }

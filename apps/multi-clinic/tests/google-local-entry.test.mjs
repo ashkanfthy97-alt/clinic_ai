@@ -19,7 +19,7 @@ test('plain localhost Google entry is development-only and never trusts a query 
   assert.equal(googleRoleAllowed('http://my.clinic.localhost:3100','platform_admin'),false);
   assert.equal(googleRoleAllowed('http://manager.localhost:3100','doctor'),false);
   assert.equal(googleRoleAllowed('http://public.localhost:3100','platform_admin'),false);
-  for(const host of ['manager.localhost:3100','my.clinic.localhost:3100'])assert.equal(developmentGoogleEntryOrigin(host),'http://localhost:3100');
+  for(const host of ['public.localhost:3100','manager.localhost:3100','my.clinic.localhost:3100'])assert.equal(developmentGoogleEntryOrigin(host),'http://localhost:3100');
   for(const host of ['localhost:3100','attacker.test','127.0.0.1:3100','manager.localhost:3100@attacker.test'])assert.equal(developmentGoogleEntryOrigin(host),null);
   process.env.NODE_ENV='production';
   for(const host of ['localhost:3100','127.0.0.1:3100']){

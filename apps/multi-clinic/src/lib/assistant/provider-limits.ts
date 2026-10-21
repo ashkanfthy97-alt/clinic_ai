@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
-type AssistantActor = { kind: "staff"; userId: string; clinicId: string } | { kind: "patient"; patientAccountId: string; clinicId: string };
+type AssistantActor = { kind: "staff"; userId: string; clinicId: string } | { kind: "patient"; patientAccountId: string; clinicId: string } | { kind: "public"; identifier: string };
 
 type Config = { requests: number; windowMs: number; globalConcurrency: number; actorConcurrency: number; leaseMs: number; dedupeMs: number };
 type Rejected = { ok: false; code: "rate_limited" | "provider_busy" | "duplicate_request" | "limits_unavailable" | "request_cancelled" };
@@ -31,7 +31,7 @@ export function createProviderLimiter(repository: Repository, config: Config, cl
   return {
     async acquire(input: Input): Promise<Lease | Rejected> {
       if (input.signal?.aborted) return { ok: false, code: "request_cancelled" };
-      const actorKey = hash(input.actor.kind === "staff" ? `staff:${input.actor.clinicId}:${input.actor.userId}` : `patient:${input.actor.clinicId}:${input.actor.patientAccountId}`);
+      const actorKey = hash(input.actor.kind === "staff" ? `staff:${input.actor.clinicId}:${input.actor.userId}` : input.actor.kind === "public" ? `public:${input.actor.identifier}` : `patient:${input.actor.clinicId}:${input.actor.patientAccountId}`);
       const payloadKey = hash(`${input.operation}:${hash(input.payload)}`);
       const operationKey = input.requestId ? hash(`${input.operation}:${input.requestId}`) : payloadKey;
       let admitted;

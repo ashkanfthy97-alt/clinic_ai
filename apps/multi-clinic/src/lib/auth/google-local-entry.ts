@@ -11,6 +11,6 @@ export function isManagerLogin(host:string|null,requestedSurface:unknown) {
 }
 
 export function developmentGoogleEntryOrigin(host:string|null) {
- if(!isLocalGoogleLoginHost('localhost:3100')||!host||!['manager.localhost:3100','my.clinic.localhost:3100'].includes(host.toLowerCase())||!getRequestSurface(host))return null;
+ if(!isLocalGoogleLoginHost('localhost:3100')||!host||!['public.localhost:3100','manager.localhost:3100','my.clinic.localhost:3100'].includes(host.toLowerCase())||!getRequestSurface(host))return null;
  return 'http://localhost:3100';
 }

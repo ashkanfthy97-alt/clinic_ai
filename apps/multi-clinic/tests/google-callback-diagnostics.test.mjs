@@ -41,8 +41,18 @@ test('callback route reports sanitized attempt failure and returns its existing 
  const messages=[],originalWarn=console.warn;console.warn=(...args)=>messages.push(args);
  try{
   const response=await withRequest(request,()=>callback.GET(request));
-  assert.equal(response.status,303);assert.equal(response.headers.get('location'),'http://localhost:3100/verify-google?error=google');
+  assert.equal(response.status,303);assert.equal(response.headers.get('location'),'http://localhost:3100/verify-google?error=flow_expired');
   assert.deepEqual(messages,[[JSON.stringify({event:'auth.google.callback_failed',stage:'attempt',reason:'rejected'})]]);
   assert.equal(JSON.stringify(messages).includes('private-'),false);
  }finally{console.warn=originalWarn}
+});
+
+test('callback failures expose only fixed recoverable categories',async()=>{
+ const {googleCallbackFailure}=await import('../src/lib/auth/google-callback-diagnostics.ts');
+ assert.equal(googleCallbackFailure('attempt',new Error('secret')),'flow_expired');
+ assert.equal(googleCallbackFailure('token_exchange',new Error('secret')),'provider_unavailable');
+ assert.equal(googleCallbackFailure('id_token_verification',{code:'ERR_JOSE_GENERIC'}),'provider_unavailable');
+ assert.equal(googleCallbackFailure('id_token_verification',{code:'ERR_JWS_SIGNATURE_VERIFICATION_FAILED'}),'identity_rejected');
+ assert.equal(googleCallbackFailure('authorization_response',null,'access_denied'),'cancelled');
+ assert.equal(googleCallbackFailure('authorization_response',null,'private-provider-error'),'google');
 });
