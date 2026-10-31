@@ -1,36 +1,32 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Clinic AI | سامانهٔ فارسی مدیریت مطب و نوبت‌دهی
 
-## Getting Started
+اپ چندکلینیکی فارسی و راست‌به‌چپ با فضای عمومی، مدیر پلتفرم، پزشک، منشی و بیمار در پوشهٔ [`apps/multi-clinic`](apps/multi-clinic) نگهداری می‌شود. برای اجرای این محصول از همان پوشه استفاده کنید؛ کد ریشهٔ مخزن، مبنای نصب اپ چندکلینیکی نیست.
 
-First, run the development server:
+## نصب دستی روی VPS
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+**[راهنمای فارسی و مرحله‌به‌مرحلهٔ نصب روی VPS](apps/multi-clinic/docs/manual-vps-install-fa.md)**
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+راهنما از اتصال SSH و نصب Docker شروع می‌شود و تنظیم DNS سه دامنه، ساخت کلیدهای خصوصی، دیتابیس و migration، حساب مدیر، HTTPS، ورود گوگل، ایمیل بازیابی، پیامک، پشتیبان‌گیری و به‌روزرسانی/بازگشت را توضیح می‌دهد. مبنای دستورها Ubuntu 24.04 LTS و Docker Compose است؛ نصب به IP سرور قبلی وابسته نیست.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| فضا | دامنهٔ نمونه |
+| --- | --- |
+| عمومی | `clinicai.ashkan9011.sbs` |
+| مدیر پلتفرم | `manager.ashkan9011.sbs` |
+| مطب | `my.clinic.ashkan9011.sbs` |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+این نشانی‌ها نمونهٔ تنظیمات پروژه‌اند و به معنی آنلاین‌بودن سرور نیستند. دامنهٔ دلخواه را می‌توان در DNS، env، proxy و OAuth جایگزین کرد.
 
-## Learn More
+## اجرای محلی و مستندات
 
-To learn more about Next.js, take a look at the following resources:
+- [راهنمای کامل اپ، تنظیمات، backup و restore](apps/multi-clinic/README.md)
+- [اجرای محلی](apps/multi-clinic/docs/local-run-fa.md)
+- [ورود گوگل](apps/multi-clinic/docs/google-sign-in-fa.md)
+- [ثبت‌نام و ورود مدیر](apps/multi-clinic/docs/registration-and-admin-access-fa.md)
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Node.js 22، Next.js، React، TypeScript، PostgreSQL 17 و Drizzle پایهٔ اجرای اپ‌اند. Dockerfile و Compose مستقل داخل پوشهٔ اپ قرار دارند. برای بررسی کد در همان پوشه، پس از نصب وابستگی‌ها، از `npm test`، `npm run lint`، `npx tsc --noEmit`، `npx drizzle-kit check` و `npm run build` استفاده کنید.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## سرویس‌ها و داده‌ها
 
-## Deploy on Vercel
+ورود گوگل، ایمیل بازیابی و پیامک فقط با تنظیم سرویس معتبر فعال می‌شوند. AI بیرونی و پردازش صوت اختیاری‌اند و بدون provider فعال نیستند؛ n8n هم مستقل و اختیاری است. ورود گوگل نقش مدیر یا عضویت مطب را به کاربر عادی نمی‌دهد.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+کلیدها و فایل‌های env را در مخزن نگذارید. GitHub جایگزین پشتیبان دیتابیس، تصاویر و کلیدهای رمزگذاری نیست؛ قبل از حذف VPS یا انتقال سرور، پشتیبان رمزگذاری‌شدهٔ خارج از سرور و آزمون بازیابی لازم است. گزارش‌های `live-deployment` و `vps-*` تاریخی‌اند و نشان‌دهندهٔ وضعیت زندهٔ فعلی نیستند.
